@@ -35,6 +35,7 @@ import os
 import re
 import socket
 import subprocess
+import time
 from typing import Dict, Iterator, List, Optional
 
 logger = logging.getLogger(__name__)
@@ -135,12 +136,24 @@ def _port_free(p: int) -> bool:
 
 HBA = """# Generado por SVQPanel (scripts/pg_clients.py) — instancia de CLIENTES.
 # El panel administra por el socket como postgres (peer). Los clientes entran
-# con contraseña (SCRAM), solo desde el propio servidor. Que cada rol solo
-# pueda entrar en SU base lo garantiza el REVOKE CONNECT ... FROM PUBLIC.
+# con contraseña (SCRAM) por TCP, solo desde el propio servidor. Que cada rol
+# solo pueda entrar en SU base lo garantiza el REVOKE CONNECT ... FROM PUBLIC.
+#
+# 2.ª línea: por el socket, el usuario del SISTEMA postgres (y solo él: ver
+# pg_ident.conf) puede abrir sesión como cualquier rol de cliente sin su
+# contraseña. El panel lo usa para RESTAURAR e IMPORTAR volcados conectado
+# como el dueño de la base y no como superusuario: un volcado manipulado con
+# `RESET ROLE` o `COPY ... TO PROGRAM` no encuentra privilegios que recuperar.
+# No da nada nuevo: ese usuario del sistema ya es el administrador de la instancia.
 local   all   postgres                 peer
-local   all   all                      scram-sha-256
+local   all   all                      peer map=svqpanel
 host    all   all      127.0.0.1/32    scram-sha-256
 host    all   all      ::1/128         scram-sha-256
+"""
+
+IDENT = """# Generado por SVQPanel (scripts/pg_clients.py) — ver pg_hba.conf.
+# MAPA        USUARIO DEL SISTEMA   ROL DE POSTGRESQL
+svqpanel      postgres              all
 """
 
 
@@ -169,6 +182,43 @@ def psql(sql: str, dbname: str = "postgres", timeout: int = 120) -> str:
     return out
 
 
+def ensure_config() -> Dict[str, bool]:
+    """Deja conf.d, pg_hba.conf y pg_ident.conf como los quiere el panel.
+    Devuelve qué cambió: {"conf": bool, "auth": bool}. No reinicia nada."""
+    d = cluster_conf_dir()
+    if not d:
+        raise PgError("PostgreSQL para clientes no está activado en este servidor")
+    os.makedirs(os.path.join(d, "conf.d"), exist_ok=True)
+    changed = {"conf": False, "auth": False}
+    for kind, path, content in (("conf", os.path.join(d, "conf.d", "00-svqpanel.conf"), _conf(port())),
+                                ("auth", os.path.join(d, "pg_hba.conf"), HBA),
+                                ("auth", os.path.join(d, "pg_ident.conf"), IDENT)):
+        try:
+            same = open(path, encoding="utf-8").read() == content
+        except OSError:
+            same = False
+        if not same:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(content)
+            _run(["chown", "postgres:postgres", path])
+            os.chmod(path, 0o640)
+            changed[kind] = True
+    return changed
+
+
+def ensure_auth() -> None:
+    """Antes de restaurar/importar: si pg_hba/pg_ident no estaban al día (una
+    instancia creada con una versión anterior del panel), se corrigen y se
+    recargan en caliente (sin cortar conexiones)."""
+    ch = ensure_config()
+    if ch["conf"] or ch["auth"]:
+        rc, _, err = _run(["systemctl", "restart" if ch["conf"] else "reload",
+                           f"postgresql@{version()}-{CLUSTER}"], timeout=180)
+        if rc != 0:
+            raise PgError(f"No se pudo recargar la instancia: {err[-200:]}")
+        time.sleep(1)
+
+
 def install() -> Dict:
     """Crea (o repara) la instancia de clientes. Idempotente."""
     ver = version() or _installed_major()
@@ -183,22 +233,9 @@ def install() -> Dict:
         if rc != 0:
             raise PgError(f"pg_createcluster falló: {(err or out)[-300:]}")
         created = True
-    d = cluster_conf_dir()
     p = port()
-    os.makedirs(os.path.join(d, "conf.d"), exist_ok=True)
-    changed = created
-    for path, content in ((os.path.join(d, "conf.d", "00-svqpanel.conf"), _conf(p)),
-                          (os.path.join(d, "pg_hba.conf"), HBA)):
-        try:
-            same = open(path, encoding="utf-8").read() == content
-        except OSError:
-            same = False
-        if not same:
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(content)
-            _run(["chown", "postgres:postgres", path])
-            os.chmod(path, 0o640)
-            changed = True
+    ch = ensure_config()
+    changed = created or ch["conf"] or ch["auth"]
     unit = f"postgresql@{ver}-{CLUSTER}"
     if created:
         _run(["systemctl", "daemon-reload"])   # la unidad la genera postgresql-common
@@ -287,6 +324,98 @@ def sizes() -> Dict[str, int]:
         if size.isdigit():
             res[name] = int(size) // (1024 * 1024)
     return res
+
+
+def dump_argv(db_name: str) -> List[str]:
+    """Comando que vuelca una base a SQL por la salida estándar. --no-owner y
+    --no-acl: el volcado se puede restaurar en otra base o servidor, con otro rol."""
+    ident(db_name, "nombre de base")
+    return ["runuser", "-u", "postgres", "--", "pg_dump", "-p", str(port()),
+            "--no-owner", "--no-acl", db_name]
+
+
+def owner_of(db_name: str) -> Optional[str]:
+    """Rol dueño de la base en PostgreSQL, o None si la base no existe."""
+    out = psql(f"SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = {literal(db_name)};")
+    return out.strip() or None
+
+
+def _panel_owner(db_name: str) -> Optional[str]:
+    """Rol que el PANEL tiene registrado para esa base (por si se borró en PostgreSQL)."""
+    try:
+        from api.models.database import SessionLocal
+        from api.models.models_client_pg import ClientPgDatabase
+        db = SessionLocal()
+        try:
+            r = db.query(ClientPgDatabase).filter(ClientPgDatabase.db_name == db_name).first()
+            return r.db_user if r else None
+        finally:
+            db.close()
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def restore_from_argv(db_name: str, source_argv: List[str], timeout: int = 7200) -> None:
+    """Sustituye el contenido de una base por el SQL que escribe `source_argv`
+    (zstd -dc fichero, gzip -dc, cat…).
+
+    Fiable por construcción:
+      1. Se carga en una base TEMPORAL. Si la carga falla, la base actual queda
+         intacta y la temporal se borra.
+      2. La carga se hace conectado COMO EL ROL DUEÑO (no como postgres): un
+         volcado manipulado no puede recuperar privilegios de superusuario.
+      3. Solo si todo fue bien se sustituye la base por la temporal.
+    La base debe existir en el panel: no se crean bases ni roles desde un volcado.
+    """
+    d = ident(db_name, "nombre de base")
+    owner = owner_of(db_name) or _panel_owner(db_name)
+    if not owner:
+        raise PgError(f"La base «{db_name}» no existe en el panel: créala primero y vuelve a restaurar.")
+    u = ident(owner, "usuario")
+    row = psql(f"SELECT rolcanlogin FROM pg_roles WHERE rolname = {literal(owner)};")
+    if not row:
+        raise PgError(f"El usuario «{owner}» de la base «{db_name}» ya no existe.")
+    if row.strip() != "t":
+        raise PgError(f"La base «{db_name}» está suspendida: reactívala antes de restaurar.")
+    ensure_auth()
+    tmp_name = f"svqrestore_{os.getpid()}_{int(time.time())}"
+    tmp = ident(tmp_name)
+    psql(f"DROP DATABASE IF EXISTS {tmp} WITH (FORCE);\n"
+         f"CREATE DATABASE {tmp} OWNER {u} ENCODING 'UTF8' TEMPLATE template0;\n"
+         f"REVOKE ALL ON DATABASE {tmp} FROM PUBLIC;\n")
+    env = {**os.environ, **_ENV}
+    error = None
+    try:
+        src = subprocess.Popen(source_argv, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, cwd="/")
+        load = subprocess.Popen(
+            ["runuser", "-u", "postgres", "--", "psql", "-p", str(port()), "-U", owner, "-d", tmp_name,
+             "-v", "ON_ERROR_STOP=1", "-qX", "-f", "-"],
+            stdin=src.stdout, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env, cwd="/")
+        src.stdout.close()
+        try:
+            _, err = load.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            load.kill()
+            src.kill()
+            _, err = load.communicate()
+            error = f"la carga superó {timeout // 60} minutos"
+        rc_src = src.wait()
+        if not error and load.returncode != 0:
+            lines = [l for l in (err or b"").decode(errors="replace").splitlines() if l.strip()]
+            error = (lines[-1] if lines else f"psql terminó con código {load.returncode}")[:300]
+        if not error and rc_src != 0:
+            error = "no se pudo leer o descomprimir el volcado"
+    except Exception as e:  # noqa: BLE001
+        error = str(e)
+    if error:
+        try:
+            psql(f"DROP DATABASE IF EXISTS {tmp} WITH (FORCE);")
+        except PgError:
+            pass
+        raise PgError(f"No se restauró «{db_name}» (sus datos actuales no se han tocado): {error}")
+    # Sustitución: la base temporal, ya completa, pasa a ser la base.
+    psql(f"DROP DATABASE IF EXISTS {d} WITH (FORCE);", timeout=300)
+    psql(f"ALTER DATABASE {tmp} RENAME TO {d};")
 
 
 def dump_stream(db_name: str, chunk: int = 65536) -> Iterator[bytes]:

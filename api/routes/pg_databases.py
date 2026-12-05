@@ -7,6 +7,7 @@ Bases de datos PostgreSQL de clientes (instancia aparte: scripts/pg_clients.py).
   POST   /api/pg-databases                 → crear base + usuario
   PUT    /api/pg-databases/{id}/password   → cambiar la contraseña
   GET    /api/pg-databases/{id}/export     → volcado .sql.gz (streaming)
+  POST   /api/pg-databases/{id}/import     → sustituir el contenido por un volcado subido
   POST   /api/pg-databases/{id}/suspend    → cortar el acceso (admin/reseller)
   POST   /api/pg-databases/{id}/unsuspend
   DELETE /api/pg-databases/{id}            → borrar base y usuario
@@ -20,7 +21,7 @@ Endpoints `def` (no async): psql/pg_dump bloquean y el panel tiene un worker.
 import logging
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
@@ -259,6 +260,65 @@ def pg_export(db_id: int, db: Session = Depends(get_db),
     return StreamingResponse(
         pg_clients.dump_stream(r.db_name), media_type="application/gzip",
         headers={"Content-Disposition": f'attachment; filename="{r.db_name}.sql.gz"'})
+
+
+IMPORT_MAX_BYTES = 1024 * 1024 * 1024      # 1 GB por volcado subido desde el navegador
+
+
+@router.post("/pg-databases/{db_id}/import")
+def pg_import(db_id: int, request: Request, file: UploadFile = File(...),
+              db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """Sustituye el contenido de la base por un volcado SQL (.sql, .sql.gz o
+    .sql.zst). Se carga en una base temporal y conectado como el dueño; si el
+    volcado falla, la base actual queda intacta (pg_clients.restore_from_argv)."""
+    import os
+    import tempfile
+    from scripts import pg_clients
+    from api.utils.security_audit import log_audit
+    _require_enabled()
+    r = _get_managed(db_id, db, current_user)
+    name = (file.filename or "").lower()
+    if name.endswith(".sql.zst"):
+        suffix, decomp = ".sql.zst", ["zstd", "-dc"]
+    elif name.endswith(".sql.gz"):
+        suffix, decomp = ".sql.gz", ["gzip", "-dc"]
+    elif name.endswith(".sql"):
+        suffix, decomp = ".sql", ["cat"]
+    else:
+        raise HTTPException(status_code=400, detail="El archivo debe ser .sql, .sql.gz o .sql.zst")
+    try:
+        from api.utils.upload_tmp import UPLOAD_TMP_DIR
+        tmp_dir = UPLOAD_TMP_DIR if os.path.isdir(UPLOAD_TMP_DIR) else None
+    except Exception:
+        tmp_dir = None
+    fd, path = tempfile.mkstemp(prefix="pgimport-", suffix=suffix, dir=tmp_dir)
+    try:
+        size = 0
+        with os.fdopen(fd, "wb") as out:
+            while True:
+                chunk = file.file.read(1024 * 1024)
+                if not chunk:
+                    break
+                size += len(chunk)
+                if size > IMPORT_MAX_BYTES:
+                    raise HTTPException(status_code=413, detail="El volcado supera 1 GB.")
+                out.write(chunk)
+        if size == 0:
+            raise HTTPException(status_code=400, detail="El archivo está vacío.")
+        try:
+            pg_clients.restore_from_argv(r.db_name, decomp + [path])
+        except pg_clients.PgError as e:
+            log_audit(db, user=current_user, category="pgsql", action="import", target=r.db_name,
+                      request=request, success=False, error=str(e)[:500])
+            raise HTTPException(status_code=422, detail=str(e))
+    finally:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+    log_audit(db, user=current_user, category="pgsql", action="import", target=r.db_name,
+              after={"file": file.filename, "bytes": size}, request=request, success=True)
+    return {"status": "success", "message": f"Volcado importado en {r.db_name}."}
 
 
 def _set_suspended(db_id: int, suspended: bool, request: Request, db: Session, user: User):

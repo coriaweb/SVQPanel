@@ -41,6 +41,8 @@
             <td><span class="pg-badge" :class="r.is_suspended ? 'pg-badge--bad' : 'pg-badge--ok'">{{ r.is_suspended ? 'Suspendida' : 'Activa' }}</span></td>
             <td class="pg-actions">
               <button class="pg-mini" title="Descargar volcado (.sql.gz)" :disabled="!!busy" @click="exportDb(r)"><i class="bi bi-download"></i></button>
+              <button class="pg-mini" title="Importar un volcado (sustituye el contenido)" :disabled="!!busy" @click="pickImport(r)">
+                <span v-if="busy === 'i' + r.id" class="spinner"></span><i v-else class="bi bi-upload"></i></button>
               <button class="pg-mini" title="Cambiar contraseña" :disabled="!!busy" @click="openPassword(r)"><i class="bi bi-key"></i></button>
               <button v-if="isAdminOrReseller" class="pg-mini" :title="r.is_suspended ? 'Reactivar' : 'Suspender'" :disabled="!!busy" @click="toggleSuspend(r)">
                 <i class="bi" :class="r.is_suspended ? 'bi-play-circle' : 'bi-pause-circle'"></i></button>
@@ -50,8 +52,10 @@
         </tbody>
       </table>
       <p v-else class="pg-muted">Todavía no hay bases de datos PostgreSQL.</p>
-      <p class="pg-muted pg-hint"><i class="bi bi-exclamation-triangle"></i>
-        Estas bases <b>todavía no entran en las copias de seguridad automáticas</b> del panel: descarga el volcado si necesitas una copia.</p>
+      <p class="pg-muted pg-hint"><i class="bi bi-shield-check"></i>
+        Estas bases entran en las copias de seguridad del panel (Copias de seguridad) junto con las MariaDB.
+        Al importar o restaurar, los datos actuales solo se sustituyen si el volcado se carga entero sin errores.</p>
+      <input ref="fileInput" type="file" accept=".sql,.gz,.zst" style="display:none" @change="doImport" />
     </template>
 
     <!-- Crear -->
@@ -129,6 +133,8 @@ export default {
     const pwRow = ref(null)
     const newPassword = ref('')
     const userTouched = ref(false)
+    const fileInput = ref(null)
+    let importRow = null
     const form = ref({ user_id: null, db_name_suffix: '', db_user_suffix: '', db_password: '' })
 
     const ok = (m) => store.showNotification(m, 'success')
@@ -209,8 +215,27 @@ export default {
       } catch (e) { fail(e) } finally { busy.value = '' }
     }
 
+    const pickImport = (r) => { importRow = r; fileInput.value.value = ''; fileInput.value.click() }
+    const doImport = async (ev) => {
+      const f = ev.target.files && ev.target.files[0]
+      const r = importRow
+      if (!f || !r) return
+      if (!confirm(`Se va a SUSTITUIR todo el contenido de "${r.db_name}" por el del archivo "${f.name}". Si el archivo da error al cargarse, la base se queda como está. ¿Continuar?`)) return
+      busy.value = 'i' + r.id
+      try {
+        const body = new FormData()
+        body.append('file', f)
+        const resp = await fetch(`/api/pg-databases/${r.id}/import`, {
+          method: 'POST', body, headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` } })
+        const data = await resp.json().catch(() => ({}))
+        if (!resp.ok) throw new Error(data.detail || data.message || 'No se pudo importar')
+        ok(data.message || 'Volcado importado')
+        await load()
+      } catch (e) { fail(e) } finally { busy.value = '' }
+    }
+
     onMounted(load)
-    return { info, rows, busy, showCreate, created, pwRow, newPassword, userTouched, form, prefix,
+    return { info, rows, fileInput, pickImport, doImport, busy, showCreate, created, pwRow, newPassword, userTouched, form, prefix,
              install, openCreate, syncUser, create, openPassword, savePassword, toggleSuspend, remove, exportDb }
   },
 }

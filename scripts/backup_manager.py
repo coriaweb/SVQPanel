@@ -355,6 +355,9 @@ class BackupManager(SystemManager):
 
         Returns: (success, log_lines)
         """
+        if db_info.get("engine") == "pgsql":
+            return self._dump_pg_database(db_info["db_name"], dest_dir)
+
         db_name  = db_info["db_name"]
         ext      = _compress_ext()
         out_file = os.path.join(dest_dir, f"{db_name}.sql{ext}")
@@ -824,10 +827,62 @@ class BackupManager(SystemManager):
 
         return result
 
+    def _dump_pg_database(self, db_name: str, dest_dir: str) -> Tuple[bool, List[str]]:
+        """Vuelca una base PostgreSQL de cliente a {nombre}.pgsql.sql.zst (o .gz).
+        El «.pgsql» del nombre es lo que le dice a la restauración a qué motor va."""
+        from scripts import pg_clients
+        log_lines: List[str] = []
+        out_file = os.path.join(dest_dir, f"{db_name}.pgsql.sql{_compress_ext()}")
+        try:
+            dump = subprocess.Popen(pg_clients.dump_argv(db_name), stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, cwd="/")
+            if _has_zstd():
+                comp = subprocess.Popen(["zstd", "-3", "-T0", "-q", "-f", "-o", out_file],
+                                        stdin=dump.stdout, stderr=subprocess.PIPE)
+                dump.stdout.close()
+                _, c_err = comp.communicate()
+            else:
+                with open(out_file, "wb") as fout:
+                    comp = subprocess.Popen(["gzip", "-c"], stdin=dump.stdout, stdout=fout,
+                                            stderr=subprocess.PIPE)
+                    dump.stdout.close()
+                    _, c_err = comp.communicate()
+            d_err = dump.stderr.read()
+            if dump.wait() != 0 or comp.returncode != 0:
+                msg = (d_err or c_err or b"").decode(errors="replace").strip()[:300] or "pg_dump falló"
+                log_lines.append(f"ERROR dump {db_name} (PostgreSQL): {msg}")
+                # Un volcado a medias parecería una copia válida al restaurar.
+                if os.path.exists(out_file):
+                    os.remove(out_file)
+                return False, log_lines
+            log_lines.append(f"DB {db_name} (PostgreSQL): {out_file} ({os.path.getsize(out_file) // 1024} KB)")
+            return True, log_lines
+        except Exception as exc:
+            log_lines.append(f"ERROR dump {db_name} (PostgreSQL): {exc}")
+            return False, log_lines
+
+    def _restore_pg_database(self, dump_file: Path, db_name: str) -> Tuple[bool, List[str]]:
+        """Restaura una base PostgreSQL de cliente desde su volcado (ver
+        pg_clients.restore_from_argv: carga en una base temporal, como el dueño)."""
+        from scripts import pg_clients
+        name = dump_file.name
+        if name.endswith(".zst"):
+            decomp = ["zstd", "-dc", str(dump_file)]
+        elif name.endswith(".gz"):
+            decomp = ["gzip", "-dc", str(dump_file)]
+        else:
+            decomp = ["cat", str(dump_file)]
+        try:
+            pg_clients.restore_from_argv(db_name, decomp)
+            return True, [f"BD restaurada: {db_name} (PostgreSQL)"]
+        except Exception as exc:
+            return False, [f"ERROR restore {db_name} (PostgreSQL): {exc}"]
+
     def _restore_database(self, dump_file: Path) -> Tuple[bool, List[str]]:
         """
         Descomprime e importa un dump (.sql.zst / .sql.gz) en MariaDB.
         El nombre de la BD se deduce del fichero: {db}.sql.zst → {db}.
+        Los de PostgreSQL se llaman {db}.pgsql.sql.zst y van a su instancia.
         """
         log_lines: List[str] = []
         name = dump_file.name
@@ -839,6 +894,8 @@ class BackupManager(SystemManager):
                 break
         if db_name.endswith(".sql"):
             db_name = db_name[: -len(".sql")]
+        if db_name.endswith(".pgsql"):
+            return self._restore_pg_database(dump_file, db_name[: -len(".pgsql")])
 
         mariadb_bin = _mariadb_binary()
         if not mariadb_bin:

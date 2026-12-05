@@ -290,7 +290,24 @@ def databases_for_domain(db: Session, domain, owner, is_global: bool,
             ClientDatabase.domain_id.is_(None),
         ))
 
-    return [{"db_name": d.db_name} for d in q.all()]
+    out = [{"db_name": d.db_name} for d in q.all()]
+
+    # PostgreSQL de clientes (instancia aparte): mismas reglas que arriba. Van
+    # marcadas con engine="pgsql" y se guardan como {nombre}.pgsql.sql para que
+    # la restauración sepa a qué motor van.
+    try:
+        from scripts import pg_clients
+        if pg_clients.enabled():
+            from api.models.models_client_pg import ClientPgDatabase
+            pq = db.query(ClientPgDatabase).filter(ClientPgDatabase.user_id == owner.id)
+            if not is_global:
+                pq = pq.filter(or_(ClientPgDatabase.domain_id == domain.id,
+                                   ClientPgDatabase.domain_id.is_(None)))
+            out += [{"db_name": d.db_name, "engine": "pgsql"} for d in pq.all()]
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception("No se pudieron listar las bases PostgreSQL para la copia")
+    return out
 
 
 def _job_covers_user(job: BackupJob, user: User, db: Session) -> bool:

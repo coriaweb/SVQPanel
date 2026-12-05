@@ -241,8 +241,11 @@ def run_backup(job: Dict[str, Any], username: str, domain: str,
             os.makedirs(dbdir, exist_ok=True)
             for db in databases:
                 name = db["db_name"]
-                out_sql = os.path.join(dbdir, f"{name}.sql")
-                if _dump_database(name, out_sql, result["log"]):
+                # PostgreSQL de clientes: {nombre}.pgsql.sql (el listado y la
+                # restauración lo tratan como la base «{nombre}.pgsql»).
+                is_pg = db.get("engine") == "pgsql"
+                out_sql = os.path.join(dbdir, f"{name}.pgsql.sql" if is_pg else f"{name}.sql")
+                if (_dump_pg_database if is_pg else _dump_database)(name, out_sql, result["log"]):
                     result["db_count"] += 1
                 else:
                     failed_dumps.append(name)
@@ -599,7 +602,31 @@ def _chown_r(path: str, username: str):
                    capture_output=True, timeout=120)
 
 
+def _dump_pg_database(db_name: str, out_sql: str, log: List[str]) -> bool:
+    """Vuelca una base PostgreSQL de cliente a un .sql (restic comprime él)."""
+    try:
+        from scripts import pg_clients
+        with open(out_sql, "wb") as f:
+            r = subprocess.run(_nice_prefix() + pg_clients.dump_argv(db_name), stdout=f,
+                               stderr=subprocess.PIPE, timeout=1800, cwd="/")
+        if r.returncode != 0:
+            log.append(f"ERROR dump {db_name} (PostgreSQL): {r.stderr.decode(errors='replace')[:200]}")
+            return False
+        return True
+    except Exception as e:
+        log.append(f"ERROR dump {db_name} (PostgreSQL): {e}")
+        return False
+
+
 def _import_database(db_name: str, sql_path: str, log: list) -> bool:
+    if db_name.endswith(".pgsql"):      # volcado de PostgreSQL de clientes
+        try:
+            from scripts import pg_clients
+            pg_clients.restore_from_argv(db_name[:-len(".pgsql")], ["cat", sql_path])
+            return True
+        except Exception as e:
+            log.append(f"ERROR import {db_name}: {e}")
+            return False
     binary = shutil.which("mariadb") or shutil.which("mysql") or "/usr/bin/mariadb"
     user = os.getenv("MARIADB_ROOT_USER", "root")
     password = os.getenv("MARIADB_ROOT_PASSWORD", "")
