@@ -52,6 +52,7 @@ def load_all_models():
         models_sftp_account, models_metrics, models_migration,
         models_api_token, models_migration_source, models_wp_update,
         models_domain_alias, models_domain_resources, models_malware,
+        models_client_pg,
     )
 
 

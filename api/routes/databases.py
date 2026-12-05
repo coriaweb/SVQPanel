@@ -414,7 +414,8 @@ def create_database(
     owner = current_user if owner_id == current_user.id else requested_owner
 
     # ── Verificar límite ──────────────────────────────────────────────────────
-    db_count = db.query(ClientDatabase).filter(ClientDatabase.user_id == owner.id).count()
+    from api.routes.pg_databases import total_databases
+    db_count = total_databases(db, owner.id)      # MariaDB + PostgreSQL
     if owner.databases_limit > 0 and db_count >= owner.databases_limit:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

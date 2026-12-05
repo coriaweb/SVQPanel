@@ -1,0 +1,311 @@
+"""
+PostgreSQL para clientes: una instancia APARTE de la del panel.
+
+El panel guarda sus datos en PostgreSQL (clúster `main`, puerto 5432). Crear las
+bases de los clientes ahí mismo sería lo fácil, pero:
+  - PostgreSQL tiene un máximo de conexiones POR INSTANCIA: una app de cliente
+    que las agote (bucle, fallo, ataque) dejaría al panel sin poder conectar a
+    su propia base → panel caído.
+  - Todos los roles de una instancia ven los nombres de todas sus bases y
+    roles: los clientes verían la base del panel y estarían a una contraseña.
+
+Por eso los clientes van en un SEGUNDO clúster, `svqclients`, en otro puerto
+(5433 por defecto), creado con las herramientas de Debian (pg_createcluster).
+Conexiones, memoria, reinicios y roles son independientes; desde ahí la base
+del panel ni se ve ni se alcanza.
+
+Componente OPCIONAL y bajo demanda (como MariaDB): install() lo crea cuando el
+admin lo activa (botón del panel o `python -m api.cli pg_clients_install`, que
+es lo que llama install.sh). Idempotente.
+
+Aislamiento entre clientes:
+  - Cada base tiene su rol dueño; CONNECT revocado a PUBLIC en TODAS las bases
+    (incluidas postgres y template1), así un rol solo entra en la suya.
+  - Roles sin SUPERUSER/CREATEDB/CREATEROLE/REPLICATION y con CONNECTION LIMIT.
+  - Solo escucha en localhost; contraseñas SCRAM-SHA-256.
+
+Administración: el panel (root) entra por el socket como `postgres` (peer).
+El SQL va SIEMPRE por stdin (nada de contraseñas en la línea de comandos) y los
+identificadores se validan con una lista blanca antes de entrecomillarlos.
+"""
+
+import glob
+import logging
+import os
+import re
+import socket
+import subprocess
+from typing import Dict, Iterator, List, Optional
+
+logger = logging.getLogger(__name__)
+
+CLUSTER = "svqclients"
+DEFAULT_PORT = 5433
+DEFAULT_CONN_LIMIT = 20
+MAX_CONNECTIONS = 100
+_ENV = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C.UTF-8"}
+
+# Identificador PostgreSQL seguro: minúsculas, dígitos y _, hasta 63 bytes.
+_IDENT_RE = re.compile(r"^[a-z][a-z0-9_]{0,62}\Z")
+# Nombres que nunca puede tener una base o rol de cliente.
+_RESERVED = {"postgres", "template0", "template1", "public", "pg_database_owner"}
+
+
+class PgError(RuntimeError):
+    """Error legible (el endpoint lo da como 4xx/5xx)."""
+
+
+def ident(name: str, what: str = "nombre") -> str:
+    """Valida un identificador y lo devuelve entre comillas dobles."""
+    if not _IDENT_RE.match(name or "") or name in _RESERVED or name.startswith("pg_"):
+        raise PgError(f"{what.capitalize()} no válido: «{name}»")
+    return f'"{name}"'
+
+
+def literal(value: str) -> str:
+    """Literal SQL entre comillas simples (standard_conforming_strings=on)."""
+    if "\x00" in value:
+        raise PgError("Valor con byte nulo")
+    return "'" + value.replace("'", "''") + "'"
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Instancia
+# ─────────────────────────────────────────────────────────────────────────────
+def _run(cmd: List[str], input_text: Optional[str] = None, timeout: int = 120):
+    try:
+        r = subprocess.run(cmd, input=input_text, capture_output=True, text=True,
+                           timeout=timeout, env={**os.environ, **_ENV}, cwd="/")
+        return r.returncode, r.stdout.strip(), r.stderr.strip()
+    except subprocess.TimeoutExpired:
+        return -1, "", f"timeout tras {timeout}s"
+    except Exception as e:  # noqa: BLE001
+        return -1, "", str(e)
+
+
+def cluster_conf_dir() -> Optional[str]:
+    """/etc/postgresql/{ver}/svqclients si la instancia existe (la más nueva)."""
+    dirs = sorted(glob.glob(f"/etc/postgresql/*/{CLUSTER}"),
+                  key=lambda p: int(p.split("/")[3]) if p.split("/")[3].isdigit() else 0)
+    return dirs[-1] if dirs else None
+
+
+def enabled() -> bool:
+    return cluster_conf_dir() is not None
+
+
+def version() -> Optional[str]:
+    d = cluster_conf_dir()
+    return d.split("/")[3] if d else None
+
+
+def port() -> int:
+    d = cluster_conf_dir()
+    if d:
+        for f in (os.path.join(d, "conf.d", "00-svqpanel.conf"), os.path.join(d, "postgresql.conf")):
+            try:
+                for line in open(f, encoding="utf-8", errors="replace"):
+                    m = re.match(r"^\s*port\s*=\s*(\d+)", line)
+                    if m:
+                        return int(m.group(1))
+            except OSError:
+                continue
+    return DEFAULT_PORT
+
+
+def _installed_major() -> str:
+    """Versión mayor de PostgreSQL instalada (la del panel): la más nueva."""
+    vers = [os.path.basename(p) for p in glob.glob("/usr/lib/postgresql/*")
+            if os.path.basename(p).isdigit() and os.path.exists(os.path.join(p, "bin", "postgres"))]
+    if not vers:
+        raise PgError("PostgreSQL no está instalado en este servidor")
+    return max(vers, key=int)
+
+
+def _port_free(p: int) -> bool:
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        s.bind(("127.0.0.1", p))
+        return True
+    except OSError:
+        return False
+    finally:
+        s.close()
+
+
+HBA = """# Generado por SVQPanel (scripts/pg_clients.py) — instancia de CLIENTES.
+# El panel administra por el socket como postgres (peer). Los clientes entran
+# con contraseña (SCRAM), solo desde el propio servidor. Que cada rol solo
+# pueda entrar en SU base lo garantiza el REVOKE CONNECT ... FROM PUBLIC.
+local   all   postgres                 peer
+local   all   all                      scram-sha-256
+host    all   all      127.0.0.1/32    scram-sha-256
+host    all   all      ::1/128         scram-sha-256
+"""
+
+
+def _conf(p: int) -> str:
+    return f"""# Generado por SVQPanel (scripts/pg_clients.py) — instancia de CLIENTES.
+listen_addresses = 'localhost'
+port = {p}
+max_connections = {MAX_CONNECTIONS}
+password_encryption = 'scram-sha-256'
+shared_buffers = '128MB'
+# Una transacción abierta y olvidada bloquea tablas y el autovacuum.
+idle_in_transaction_session_timeout = '15min'
+# Sin esto, un fallo en CREATE/ALTER ROLE dejaría la contraseña en el log.
+log_min_error_statement = 'panic'
+"""
+
+
+def psql(sql: str, dbname: str = "postgres", timeout: int = 120) -> str:
+    """Ejecuta SQL como postgres en la instancia de clientes (SQL por stdin)."""
+    if not enabled():
+        raise PgError("PostgreSQL para clientes no está activado en este servidor")
+    rc, out, err = _run(["runuser", "-u", "postgres", "--", "psql", "-p", str(port()), "-d", dbname,
+                         "-v", "ON_ERROR_STOP=1", "-qAtX", "-f", "-"], input_text=sql, timeout=timeout)
+    if rc != 0:
+        raise PgError((err or out or f"psql falló ({rc})").splitlines()[-1][:300])
+    return out
+
+
+def install() -> Dict:
+    """Crea (o repara) la instancia de clientes. Idempotente."""
+    ver = version() or _installed_major()
+    created = False
+    if not enabled():
+        p = next((c for c in range(DEFAULT_PORT, DEFAULT_PORT + 20) if _port_free(c)), None)
+        if p is None:
+            raise PgError("No hay un puerto libre para la instancia de clientes")
+        rc, out, err = _run(["pg_createcluster", ver, CLUSTER, "--port", str(p), "--start-conf", "auto",
+                             "--", "--auth-local=peer", "--auth-host=scram-sha-256",
+                             "--encoding=UTF8", "--locale=C.UTF-8"], timeout=300)
+        if rc != 0:
+            raise PgError(f"pg_createcluster falló: {(err or out)[-300:]}")
+        created = True
+    d = cluster_conf_dir()
+    p = port()
+    os.makedirs(os.path.join(d, "conf.d"), exist_ok=True)
+    changed = created
+    for path, content in ((os.path.join(d, "conf.d", "00-svqpanel.conf"), _conf(p)),
+                          (os.path.join(d, "pg_hba.conf"), HBA)):
+        try:
+            same = open(path, encoding="utf-8").read() == content
+        except OSError:
+            same = False
+        if not same:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(content)
+            _run(["chown", "postgres:postgres", path])
+            os.chmod(path, 0o640)
+            changed = True
+    unit = f"postgresql@{ver}-{CLUSTER}"
+    if created:
+        _run(["systemctl", "daemon-reload"])   # la unidad la genera postgresql-common
+    _run(["systemctl", "enable", unit])
+    rc, _, err = _run(["systemctl", "restart" if changed else "start", unit], timeout=180)
+    if rc != 0:
+        raise PgError(f"No se pudo arrancar la instancia: {err[-300:]}")
+    # Nadie entra en las bases del sistema salvo postgres.
+    psql("REVOKE CONNECT ON DATABASE postgres FROM PUBLIC;\n"
+         "REVOKE CONNECT ON DATABASE template1 FROM PUBLIC;\n")
+    return {"created": created, "version": ver, "port": p}
+
+
+def status() -> Dict:
+    if not enabled():
+        return {"enabled": False}
+    ver, p = version(), port()
+    rc, out, _ = _run(["systemctl", "is-active", f"postgresql@{ver}-{CLUSTER}"])
+    info = {"enabled": True, "version": ver, "port": p, "host": "127.0.0.1", "running": out == "active",
+            "max_connections": MAX_CONNECTIONS}
+    if info["running"]:
+        try:
+            row = psql("SELECT version(), (SELECT count(*) FROM pg_stat_activity WHERE datname IS NOT NULL);")
+            full, used = row.rsplit("|", 1)
+            m = re.search(r"PostgreSQL\s+([\d.]+)", full)
+            info["full_version"] = m.group(1) if m else ver
+            info["connections"] = int(used)
+        except (PgError, ValueError):
+            pass
+    return info
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Bases y roles de clientes
+# ─────────────────────────────────────────────────────────────────────────────
+def create_database(db_name: str, db_user: str, password: str,
+                    conn_limit: int = DEFAULT_CONN_LIMIT) -> None:
+    """Rol + base (dueño = el rol). Si algo falla, no deja restos."""
+    d, u = ident(db_name, "nombre de base"), ident(db_user, "usuario")
+    limit = max(1, min(int(conn_limit), MAX_CONNECTIONS - 10))
+    if psql(f"SELECT 1 FROM pg_database WHERE datname = {literal(db_name)};"):
+        raise PgError(f"La base de datos «{db_name}» ya existe")
+    if psql(f"SELECT 1 FROM pg_roles WHERE rolname = {literal(db_user)};"):
+        raise PgError(f"El usuario «{db_user}» ya existe")
+    psql(f"CREATE ROLE {u} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION "
+         f"CONNECTION LIMIT {limit} PASSWORD {literal(password)};")
+    try:
+        # template0: base limpia, sin lo que alguien hubiera metido en template1.
+        psql(f"CREATE DATABASE {d} OWNER {u} ENCODING 'UTF8' TEMPLATE template0;\n"
+             f"REVOKE ALL ON DATABASE {d} FROM PUBLIC;\n")
+    except PgError:
+        try:
+            psql(f"DROP DATABASE IF EXISTS {d};\nDROP ROLE IF EXISTS {u};")
+        except PgError:
+            pass
+        raise
+
+
+def drop_database(db_name: str, db_user: str) -> None:
+    """Borra la base (echando a quien esté conectado) y su rol. Idempotente."""
+    d, u = ident(db_name, "nombre de base"), ident(db_user, "usuario")
+    psql(f"DROP DATABASE IF EXISTS {d} WITH (FORCE);", timeout=300)
+    psql(f"DROP ROLE IF EXISTS {u};")
+
+
+def set_password(db_user: str, password: str) -> None:
+    psql(f"ALTER ROLE {ident(db_user, 'usuario')} PASSWORD {literal(password)};")
+
+
+def set_login(db_user: str, allowed: bool) -> None:
+    """Suspender/reactivar: sin LOGIN no entra nadie; al suspender se cortan
+    además las conexiones abiertas."""
+    u = ident(db_user, "usuario")
+    psql(f"ALTER ROLE {u} {'LOGIN' if allowed else 'NOLOGIN'};")
+    if not allowed:
+        psql(f"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = {literal(db_user)};")
+
+
+def sizes() -> Dict[str, int]:
+    """{base: tamaño en MB} de todas las bases de clientes."""
+    out = psql("SELECT datname, pg_database_size(datname) FROM pg_database "
+               "WHERE NOT datistemplate AND datname <> 'postgres';")
+    res = {}
+    for line in out.splitlines():
+        name, _, size = line.partition("|")
+        if size.isdigit():
+            res[name] = int(size) // (1024 * 1024)
+    return res
+
+
+def dump_stream(db_name: str, chunk: int = 65536) -> Iterator[bytes]:
+    """Volcado SQL comprimido (gzip) en streaming, sin tocar disco. --no-owner y
+    --no-acl para que se pueda restaurar en otra base/servidor con otro rol."""
+    ident(db_name, "nombre de base")
+    dump = subprocess.Popen(
+        ["runuser", "-u", "postgres", "--", "pg_dump", "-p", str(port()), "--no-owner", "--no-acl", db_name],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env={**os.environ, **_ENV}, cwd="/")
+    gz = subprocess.Popen(["gzip", "-c"], stdin=dump.stdout, stdout=subprocess.PIPE,
+                          env={**os.environ, **_ENV}, cwd="/")
+    dump.stdout.close()
+    try:
+        while True:
+            data = gz.stdout.read(chunk)
+            if not data:
+                break
+            yield data
+    finally:
+        gz.stdout.close()
+        gz.wait()
+        dump.wait()

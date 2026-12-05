@@ -415,6 +415,9 @@
         </ul>
       </div>
     </Modal>
+
+    <!-- PostgreSQL de clientes (instancia aparte de la del panel) -->
+    <PgDatabases :users="users" :is-admin-or-reseller="isAdminOrReseller" />
   </div>
 </template>
 
@@ -427,10 +430,11 @@ import Modal from '../components/Modal.vue'
 import DatabaseForm from '../components/DatabaseForm.vue'
 import PasswordField from '../components/PasswordField.vue'
 import DbImportModal from '../components/DbImportModal.vue'
+import PgDatabases from '../components/PgDatabases.vue'
 
 export default {
   name: 'Databases',
-  components: { Modal, DatabaseForm, PasswordField, DbImportModal },
+  components: { Modal, DatabaseForm, PasswordField, DbImportModal, PgDatabases },
   setup() {
     const store = useMainStore()
     const databases = ref([])

@@ -1237,6 +1237,20 @@ def cmd_admin_recover(username: str = None, password: str = None,
         db.close()
 
 
+def cmd_pg_clients_install() -> int:
+    """Crea (o revisa) la instancia PostgreSQL de clientes. Idempotente."""
+    from scripts import pg_clients
+    try:
+        res = pg_clients.install()
+    except pg_clients.PgError as e:
+        logger.error("pg_clients_install: %s", e)
+        return 1
+    logger.info("PostgreSQL de clientes %s: versión %s, puerto %s",
+                "creado" if res["created"] else "ya existía (configuración revisada)",
+                res["version"], res["port"])
+    return 0
+
+
 def cmd_purge_user(username: str, yes: bool = False) -> int:
     """Borra un cliente y TODOS sus recursos del sistema (root).
 
@@ -3090,6 +3104,9 @@ def main():
     p_admin.add_argument("--list", action="store_true", dest="list_only",
                          help="Solo listar las cuentas de administrador")
 
+    sub.add_parser("pg_clients_install",
+        help="Activa PostgreSQL para clientes: instancia aparte de la del panel (idempotente)")
+
     p_purge = sub.add_parser("purge_user",
         help="Borra un cliente y TODOS sus recursos del sistema (vhosts, correo, DNS, BDs, cron, SFTP…)")
     p_purge.add_argument("username", help="Usuario del panel a eliminar")
@@ -3312,6 +3329,8 @@ def main():
         sys.exit(cmd_db_import(args.db_id, args.filename, args.force, args.delete_after))
     if args.cmd == "restore_panel":
         sys.exit(cmd_restore_panel(args.filename))
+    if args.cmd == "pg_clients_install":
+        sys.exit(cmd_pg_clients_install())
     if args.cmd == "purge_user":
         sys.exit(cmd_purge_user(args.username, yes=args.yes))
     if args.cmd == "clean_orphan_vhosts":

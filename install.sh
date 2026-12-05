@@ -76,6 +76,7 @@ trap _restore_apt_timers EXIT
 #     SVQ_MAIL=yes|no             → servidor de correo (default: no)
 #     SVQ_ROUNDCUBE=yes|no        → webmail (default: no; requiere SVQ_MAIL=yes)
 #     SVQ_MARIADB=yes|no          → MariaDB para clientes (default: no)
+#     SVQ_PGSQL=yes|no            → PostgreSQL para clientes, instancia aparte (default: no)
 #     SVQ_CROWDSEC=yes|no         → CrowdSec (default: yes)
 #
 # Ejemplo:
@@ -314,6 +315,26 @@ if _is_yes "$_MARIADB_INPUT"; then
     echo -e "${GREEN}✓ MariaDB seleccionado${NC}\n"
 else
     echo -e "${YELLOW}✗ Sin MariaDB para clientes${NC}\n"
+fi
+
+# PostgreSQL para clientes (opcional). Va en una instancia APARTE de la del
+# panel (otro puerto): así un cliente no puede agotar las conexiones del panel
+# ni ver su base de datos. Se puede activar también después desde el panel
+# (Bases de datos → PostgreSQL) o con: python -m api.cli pg_clients_install
+if [[ "$UNATTENDED" == true || -n "${SVQ_PGSQL:-}" ]]; then
+    _PGSQL_INPUT="${SVQ_PGSQL:-no}"
+else
+    echo -e "${YELLOW}¿Activar PostgreSQL para bases de datos de clientes?${NC}"
+    echo "  Para aplicaciones que lo usan (Rust, Node.js, Python, Laravel con pgsql…)."
+    echo "  Instancia separada de la del panel; ~100 MB de RAM."
+    printf "¿Activar PostgreSQL para clientes? (s/N): "; read _PGSQL_INPUT </dev/tty
+fi
+INSTALL_PGSQL_CLIENTS=false
+if _is_yes "$_PGSQL_INPUT"; then
+    INSTALL_PGSQL_CLIENTS=true
+    echo -e "${GREEN}✓ PostgreSQL para clientes seleccionado${NC}\n"
+else
+    echo -e "${YELLOW}✗ Sin PostgreSQL para clientes${NC}\n"
 fi
 
 ###############################################################################
@@ -4184,6 +4205,16 @@ echo ""
 # dominio preexistente. --force reescribe también los pools que ya existían,
 # para aplicar la política de aislamiento vigente en reinstalaciones.
 echo -e "${YELLOW}Aplicando aislamiento PHP por dominio (open_basedir + tmp propio)...${NC}"
+# PostgreSQL para clientes: lo crea el propio código del panel (idempotente).
+if [[ "${INSTALL_PGSQL_CLIENTS:-false}" == true ]]; then
+    echo -e "${YELLOW}Activando PostgreSQL para clientes (instancia aparte)...${NC}"
+    if (cd /opt/svqpanel && /opt/svqpanel/venv/bin/python -m api.cli pg_clients_install); then
+        echo -e "  ${GREEN}✓ PostgreSQL para clientes activo${NC}"
+    else
+        echo -e "  ${YELLOW}⚠ No se pudo activar; se puede hacer después desde el panel${NC}"
+    fi
+fi
+
 /opt/svqpanel/venv/bin/python -m api.cli migrate_php_pools --force && \
     echo -e "${GREEN}✓ Pools PHP-FPM con seguridad aplicados${NC}" || \
     echo -e "${YELLOW}⚠ migrate_php_pools tuvo incidencias (revisar logs)${NC}"

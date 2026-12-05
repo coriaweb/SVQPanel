@@ -138,6 +138,21 @@ def suspend_user(user, suspend: bool, db) -> dict:
         except Exception as e:
             logger.warning(f"BD {cdb.db_name}: {e}")
 
+    # 3b) Bases PostgreSQL (instancia de clientes): sin LOGIN no entra nadie
+    try:
+        from api.models.models_client_pg import ClientPgDatabase
+        from scripts import pg_clients
+        if pg_clients.enabled():
+            for pdb in db.query(ClientPgDatabase).filter(ClientPgDatabase.user_id == user.id).all():
+                try:
+                    pg_clients.set_login(pdb.db_user, not suspend)
+                    pdb.is_suspended = suspend
+                    report["databases"] += 1
+                except Exception as e:
+                    logger.warning(f"BD PostgreSQL {pdb.db_name}: {e}")
+    except Exception as e:
+        logger.warning(f"Suspensión de bases PostgreSQL con incidencias: {e}")
+
     # 4) Cuenta del sistema (SSH/FTP)
     try:
         lock = SystemUserLock()

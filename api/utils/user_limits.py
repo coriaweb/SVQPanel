@@ -61,12 +61,19 @@ def usage_counts(db: Session, user_id: int) -> dict:
     return {
         "domains_limit": db.query(Domain).filter(Domain.user_id == user_id).count(),
         "databases_limit": db.query(ClientDatabase)
-                             .filter(ClientDatabase.user_id == user_id).count(),
+                             .filter(ClientDatabase.user_id == user_id).count()
+                           + _pg_count(db, user_id),
         "mailboxes_limit": db.query(Mailbox)
                              .join(MailDomain, Mailbox.mail_domain_id == MailDomain.id)
                              .filter(MailDomain.user_id == user_id).count(),
         "dns_zones_limit": _dns_zone_count(db, user_id),
     }
+
+
+def _pg_count(db: Session, user_id: int) -> int:
+    """Bases PostgreSQL del usuario (cuentan para el mismo límite que MariaDB)."""
+    from api.models.models_client_pg import ClientPgDatabase
+    return db.query(ClientPgDatabase).filter(ClientPgDatabase.user_id == user_id).count()
 
 
 def _dns_zone_count(db: Session, user_id: int) -> int:

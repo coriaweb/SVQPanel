@@ -71,6 +71,20 @@ def purge_user_system(db: Session, user) -> List[str]:
     mail_domains = db.query(MailDomain).filter(MailDomain.user_id == user.id).all()
     purge_mail_domains(db, mail_domains, username, warnings)
 
+    # ── 3a. Bases de datos PostgreSQL (instancia de clientes) ────────────────
+    try:
+        from api.models.models_client_pg import ClientPgDatabase
+        from scripts import pg_clients
+        pg_dbs = db.query(ClientPgDatabase).filter(ClientPgDatabase.user_id == user.id).all()
+        if pg_dbs and pg_clients.enabled():
+            for pdb in pg_dbs:
+                try:
+                    pg_clients.drop_database(pdb.db_name, pdb.db_user)
+                except Exception as e:
+                    warnings.append(f"pg_drop[{pdb.db_name}]: {e}")
+    except Exception as e:
+        warnings.append(f"pg: {e}")
+
     # ── 3. Bases de datos MariaDB (DROP DATABASE + DROP USER) ─────────────────
     databases = db.query(ClientDatabase).filter(ClientDatabase.user_id == user.id).all()
     if databases:
