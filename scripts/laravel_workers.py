@@ -381,6 +381,11 @@ def start_reconcile_thread() -> None:
                 r = reconcile(db)
                 if r["synced"] or r["orphans"]:
                     logger.info(f"Workers Laravel reconciliados: {r}")
+                # Mismo hilo: servicios de los dominios de tipo «Aplicación».
+                from scripts import app_manager
+                r = app_manager.reconcile(db)
+                if r["synced"] or r["orphans"]:
+                    logger.info(f"Aplicaciones reconciliadas: {r}")
             finally:
                 db.close()
         except Exception as e:  # noqa: BLE001

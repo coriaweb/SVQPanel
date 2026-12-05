@@ -179,6 +179,11 @@ class DomainSuspendManager(SystemManager):
             stop_domain(domain)
         except Exception:
             pass
+        try:   # …ni mantiene en marcha su aplicación (dominios de tipo Aplicación)
+            from scripts.app_manager import stop_domain as _stop_app
+            _stop_app(domain)
+        except Exception:
+            pass
 
         available    = Path(SITES_AVAILABLE) / domain
         active_backup = Path(SITES_AVAILABLE) / f"{domain}.active"
@@ -207,6 +212,11 @@ class DomainSuspendManager(SystemManager):
         try:   # vuelve a levantar sus workers de Laravel (si tiene)
             from scripts.laravel_workers import start_domain
             start_domain(domain)
+        except Exception:
+            pass
+        try:
+            from scripts.app_manager import start_domain as _start_app
+            _start_app(domain)
         except Exception:
             pass
 

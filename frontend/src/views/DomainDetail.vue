@@ -361,6 +361,13 @@
         @changed="reloadDomain"
       />
 
+      <!-- ===== Aplicación (proceso propio tras nginx) ===== -->
+      <AppManager
+        v-if="tab === 'application'"
+        :domain-id="domainId"
+        @changed="reloadDomain"
+      />
+
       <!-- ===== Composer (dependencias PHP del proyecto) ===== -->
       <!-- v-if (no v-show): se monta SOLO al abrir la pestaña; composer show/status
            lanzan procesos como el usuario y no deben correr al entrar al dominio. -->
@@ -1488,12 +1495,13 @@ import IPv6Manager from '../components/IPv6Manager.vue'
 import WpManager from '../components/WpManager.vue'
 import ComposerManager from '../components/ComposerManager.vue'
 import LaravelManager from '../components/LaravelManager.vue'
+import AppManager from '../components/AppManager.vue'
 import MetricChart from '../components/ui/MetricChart.vue'
 import CountryPicker from '../components/CountryPicker.vue'
 
 export default {
   name: 'DomainDetail',
-  components: { BaseCard, BaseButton, BaseTabs, StatusBadge, EmptyState, SSLManager, IPv6Manager, WpManager, ComposerManager, LaravelManager, MetricChart, CountryPicker },
+  components: { BaseCard, BaseButton, BaseTabs, StatusBadge, EmptyState, SSLManager, IPv6Manager, WpManager, ComposerManager, LaravelManager, AppManager, MetricChart, CountryPicker },
   setup() {
     const route = useRoute()
     const router = useRouter()
@@ -1533,6 +1541,15 @@ export default {
         tabs.splice(1, 0, { key: 'wp', label: 'WordPress', icon: 'wordpress' })
       } else if (detectedApp.value?.app === 'laravel') {
         tabs.splice(1, 0, { key: 'laravel', label: 'Laravel', icon: 'box-seam' })
+      }
+      // Pestaña Aplicación: si el dominio ya lo es (la ve también su dueño) o,
+      // para convertirlo, solo el admin (fase 1).
+      let isApp = false
+      try { isApp = !!JSON.parse(domain.value?.app_config || '{}').enabled } catch (e) { isApp = false }
+      if (isApp) tabs.splice(1, 0, { key: 'application', label: 'Aplicación', icon: 'cpu' })
+      else if (store.currentUser?.is_admin) {
+        const i = tabs.findIndex(t => t.key === 'advanced')
+        tabs.splice(i < 0 ? tabs.length : i, 0, { key: 'application', label: 'Aplicación', icon: 'cpu' })
       }
       return tabs
     })

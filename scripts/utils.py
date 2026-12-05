@@ -254,6 +254,28 @@ def ensure_acme_exempt_global() -> None:
             f.write(ACME_EXEMPT_GLOBAL_CONTENT)
 
 
+# Dominios de tipo «Aplicación»: cabecera Connection hacia el proceso del
+# cliente. "upgrade" solo si el navegador pide WebSocket; si no, vacía (así la
+# conexión nginx→app se reutiliza). La referencian los vhosts de aplicación,
+# así que debe existir antes de escribir el primero (nginx no arranca si usa
+# una variable de un map inexistente).
+APP_PROXY_GLOBAL_CONF = "/etc/nginx/conf.d/svqpanel-app-proxy.conf"
+APP_PROXY_GLOBAL_CONTENT = '''# SVQPanel — proxy a aplicaciones de cliente (nivel http)
+map $http_upgrade $svq_app_connection {
+    default upgrade;
+    ""      "";
+}
+'''
+
+
+def ensure_app_proxy_global() -> None:
+    """Crea el map global $svq_app_connection. Idempotente."""
+    import os
+    if not os.path.isfile(APP_PROXY_GLOBAL_CONF):
+        with open(APP_PROXY_GLOBAL_CONF, "w") as f:
+            f.write(APP_PROXY_GLOBAL_CONTENT)
+
+
 def get_ratelimit_conf_path(domain: str) -> str:
     """Ruta del fichero conf con la zona de rate limit del dominio."""
     return f"/etc/nginx/conf.d/svqpanel-ratelimit-{domain}.conf"
@@ -724,9 +746,16 @@ def generate_nginx_config(
     access_deny_var: Optional[str] = None,
     httpauth_paths: Optional[list] = None,
     hotlink: Optional[dict] = None,
+    app_proxy: Optional[dict] = None,
 ) -> str:
     """
     Generate Nginx vhost configuration (Hestia-style paths).
+
+    app_proxy: {"port": N, "static_root": "/ruta/abs" | None} → dominio de tipo
+    «Aplicación» (scripts/app_manager.py): nginx sirve los estáticos de
+    static_root y pasa el resto al proceso del cliente en 127.0.0.1:N. Sustituye
+    a PHP-FPM y al proxy a Apache; el resto del vhost (SSL, bots, acceso por
+    país, contraseña, alias…) es el mismo.
 
     aliases: [{"name": "dominio.es", "redirect": True}, …]. Los que sirven la
     misma web (redirect=False) se añaden al server_name; los de redirección
@@ -747,11 +776,33 @@ def generate_nginx_config(
     if redirect_to:
         return _generate_redirect_config(domain, redirect_to, ssl_enabled, ipv6, ipv4)
 
+    # Dominio de tipo «Aplicación»: nada de lo específico de PHP/WordPress aplica
+    # (plantilla, caché FastCGI, proxy a Apache, xmlrpc, wp-login, subcarpeta).
+    app_port = None
+    if app_proxy and app_proxy.get("port"):
+        app_port = int(app_proxy["port"])
+        if not 1024 <= app_port <= 65535:
+            raise ValueError(f"Puerto de aplicación no válido: {app_port}")
+        proxy_to_apache = False
+        fastcgi_cache_enabled = False
+        template_nginx_extra = None
+        xmlrpc_blocked = False
+        wp_login_ratelimit = 0
+        docroot_subdir = None
+
     # Directiva de rate limit a inyectar en location / (vacío si desactivado)
     rl_directive = _ratelimit_directive(domain, rate_limit_burst) if rate_limit_enabled else ""
 
     # Docroot: personalizado o el estándar
     public_html = custom_docroot or get_public_html(user, domain)
+    if app_port:
+        # root = SOLO la carpeta de estáticos de la app. Nunca la carpeta de la
+        # app entera: ahí están el binario, el .env y la base de datos. Sin
+        # carpeta de estáticos, una ruta que no existe (nginx no sirve nada).
+        _static = (app_proxy.get("static_root") or "").strip()
+        if _static and not re.fullmatch(r"/[A-Za-z0-9_./-]+", _static):
+            raise ValueError("Carpeta de estáticos de la aplicación no válida")
+        public_html = _static or "/nonexistent"
     # docroot_subdir (p.ej. 'public' en Laravel): la app sirve desde una
     # subcarpeta del docroot. Lo aporta la plantilla; no toca el custom_docroot.
     if docroot_subdir:
@@ -972,7 +1023,37 @@ def generate_nginx_config(
     # Modo apache (proxy_to_apache): proxy_pass a Apache backend (:8181), que
     # sirve el sitio respetando .htaccess. Nginx sigue siendo front (SSL, bots,
     # headers); solo delega la ejecución a Apache.
-    if proxy_to_apache:
+    # Modo aplicación (app_proxy): estáticos desde disco y el resto al proceso
+    # del cliente. `try_files $uri` (sin `$uri/`): una carpeta nunca se lista ni
+    # se sirve su index; va a la app. Cabeceras Upgrade para WebSocket.
+    if app_port:
+        wellknown_block = ""   # los redirects DAV son de PHP/Nextcloud; la app decide
+        _proxy = (
+            f"        proxy_pass http://127.0.0.1:{app_port};\n"
+            "        proxy_http_version 1.1;\n"
+            "        proxy_set_header Host $host;\n"
+            "        proxy_set_header X-Real-IP $remote_addr;\n"
+            "        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n"
+            "        proxy_set_header X-Forwarded-Proto $scheme;\n"
+            "        proxy_set_header X-Forwarded-Host $host;\n"
+            "        proxy_set_header Upgrade $http_upgrade;\n"
+            "        proxy_set_header Connection $svq_app_connection;\n"
+            "        proxy_read_timeout 300;\n"
+        )
+        if public_html != "/nonexistent":
+            app_block_http = (
+                f"    location / {{{rl_directive}\n"
+                f"{readonly_block}        try_files $uri @svqapp;\n"
+                f"    }}\n"
+                f"    location @svqapp {{\n{_proxy}    }}\n"
+            )
+        else:
+            app_block_http = (
+                f"    location / {{{rl_directive}\n"
+                f"{readonly_block}{_proxy}    }}\n"
+            )
+        app_block_ssl = app_block_http
+    elif proxy_to_apache:
         # En modo Apache la cache de página es proxy_cache (fastcgi_cache no aplica
         # al proxy_pass). Mismas exclusiones que en nginx-puro (via $skip_cache).
         pcache_http = _proxy_cache_block(domain, fastcgi_cache_ttl_minutes, sec_headers=_sh) \

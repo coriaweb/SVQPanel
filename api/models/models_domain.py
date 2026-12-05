@@ -175,6 +175,12 @@ class Domain(Base):
     # Es la fuente de verdad: las unidades systemd se regeneran desde aquí.
     laravel_queue = Column(Text, nullable=True)
 
+    # Dominio de tipo «Aplicación» (scripts/app_manager.py): proceso propio del
+    # cliente tras nginx. JSON {"enabled","dir","command","static_dir","port",
+    # "memory"}. NULL = dominio PHP normal. Fuente de verdad del servicio systemd
+    # y del modo proxy del vhost.
+    app_config = Column(Text, nullable=True)
+
     # Cache del análisis de ataque (lo actualiza un cron cada ~3h, ventana 24h).
     # Evita escanear los access.log en vivo cada vez que se abre la vista admin.
     wp_xmlrpc_hits       = Column(Integer, default=0, nullable=False)   # hits a xmlrpc.php

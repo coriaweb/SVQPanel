@@ -317,6 +317,13 @@ class DomainManager(SystemManager):
         try:
             logger.info(f"Deleting domain: {domain_name}")
 
+            # Aplicación del dominio (proceso propio): parar y borrar su unidad.
+            try:
+                from scripts.app_manager import remove_unit as _rm_app
+                _rm_app(domain_name)
+            except Exception as e:
+                logger.warning(f"Aplicación de {domain_name}: {e}")
+
             # Workers de cola de Laravel: pararlos y borrar sus unidades systemd
             # ANTES de borrar los archivos (si no, se quedan reiniciando sin fin).
             try:
@@ -500,6 +507,7 @@ class DomainManager(SystemManager):
         httpauth_paths: list = None,
         hotlink: dict = None,
         suspended: bool = None,
+        app_proxy: dict = None,
     ) -> dict:
         """
         Regenera la vhost completa del dominio con TODO el estado actual
@@ -525,7 +533,8 @@ class DomainManager(SystemManager):
                 or xmlrpc_blocked is None or wp_login_ratelimit is None
                 or fastcgi_cache_enabled is None or upload_max_mb is None
                 or aliases is None or access_rules is None or httpauth is None
-                or httpauth_paths is None or hotlink is None or suspended is None):
+                or httpauth_paths is None or hotlink is None or suspended is None
+                or app_proxy is None):
             try:
                 from api.models.database import SessionLocal
                 from api.models.models_domain import Domain as _D
@@ -570,6 +579,12 @@ class DomainManager(SystemManager):
                                         "file": self.htpasswd_path(username, domain_name)}
                         if suspended is None:
                             suspended = bool(getattr(_d, "is_suspended", False))
+                        # Dominio de tipo «Aplicación» (proceso propio tras nginx):
+                        # se lee SIEMPRE de la BD para que ninguna regeneración
+                        # (SSL, PHP, reactivar…) devuelva el vhost a PHP/Apache.
+                        if app_proxy is None:
+                            from scripts import app_manager as _am
+                            app_proxy = _am.vhost_proxy_for(_d, username) or {}
                         if hotlink is None:
                             from scripts.hotlink import parse as _hl_parse
                             hotlink = _hl_parse(getattr(_d, "hotlink_protection", None))
@@ -600,6 +615,23 @@ class DomainManager(SystemManager):
         # front siempre es nginx).
         from scripts import geo_access
         access_deny_var = geo_access.apply_domain(domain_name, access_rules or None)
+
+        # Dominio «Aplicación»: siempre vhost nginx directo al proceso del cliente
+        # (nunca pasa por Apache, aunque el servidor esté en modo Apache+Nginx).
+        app_proxy = app_proxy or None
+        if app_proxy:
+            from scripts.utils import ensure_app_proxy_global
+            from scripts.webserver_config import supports_apache as _has_apache
+            ensure_app_proxy_global()
+            fastcgi_cache_enabled = False
+            if _has_apache():
+                # Su vhost de Apache sobra: se desactiva (si vuelve a ser PHP, la
+                # rama apache de abajo lo regenera y lo activa otra vez).
+                self.execute_command(["a2dissite", f"{domain_name}.conf"], check=False)
+                import subprocess as _sp, threading as _th
+                _th.Thread(target=lambda: _sp.run(["systemctl", "reload", "apache2"],
+                                                  capture_output=True), daemon=True).start()
+            webserver = "nginx"
 
         # Auto-detectar webserver
         if webserver is None:
@@ -763,9 +795,14 @@ class DomainManager(SystemManager):
                 access_deny_var=access_deny_var,
                 httpauth_paths=httpauth_paths or [],
                 hotlink=hotlink or None,
+                app_proxy=app_proxy,
             )
             from scripts.domain_suspend_manager import write_nginx_vhost
             write_nginx_vhost(config_path, config_content, domain_name, bool(suspended))
+            if app_proxy:
+                # En modo Apache+Nginx el symlink lo creaba la rama apache.
+                self.execute_command(
+                    ["ln", "-sf", config_path, f"/etc/nginx/sites-enabled/{domain_name}"], check=False)
 
             if not reload_nginx():
                 raise RuntimeError("Nginx reload failed tras regenerar vhost")

@@ -1007,6 +1007,12 @@ class APIClient {
     return this.post(`/api/domains/${domainId}/wp/safe-update/auto`, { enable })
   }
 
+  // ── Aplicación (dominio con proceso propio tras nginx) ──
+  getApplication(domainId)          { return this.get(`/api/domains/${domainId}/application`) }
+  saveApplication(domainId, cfg)    { return this.put(`/api/domains/${domainId}/application`, cfg) }
+  applicationOp(domainId, op)       { return this.post(`/api/domains/${domainId}/application/${op}`, {}) }
+  getApplicationLog(domainId, lines = 200) { return this.get(`/api/domains/${domainId}/application/log?lines=${lines}`) }
+
   // ── Laravel (pestaña Laravel del dominio) ──
   getLaravelInfo(domainId)         { return this.get(`/api/domains/${domainId}/laravel/info`) }
   laravelFix(domainId, check)      { return this.post(`/api/domains/${domainId}/laravel/fix/${check}`, {}) }
