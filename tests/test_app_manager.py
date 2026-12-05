@@ -294,3 +294,15 @@ def test_apply_escribe_y_limpia_procesos(tmp_path, monkeypatch):
     # Desactivar: se borra todo
     am.apply("ej.com", ME, str(root), dict(cfg2, enabled=False))
     assert os.listdir(units) == []
+
+
+# ── PHP 8.6 admitido en los validadores y listas ─────────────────────────────
+def test_php_86_admitido():
+    from api.schemas.domain_schemas import DomainCreate, DomainUpdate
+    from scripts.php_manager import ALL_VERSIONS, DEPRECATED_VERSIONS
+    from scripts.php_ini_manager import PHP_VERSIONS
+    assert DomainCreate(user_id=1, domain_name="ejemplo.com", php_version="8.6").php_version == "8.6"
+    assert DomainUpdate(php_version="8.6").php_version == "8.6"
+    assert "8.6" in ALL_VERSIONS and "8.6" in PHP_VERSIONS and "8.6" not in DEPRECATED_VERSIONS
+    with pytest.raises(Exception):
+        DomainUpdate(php_version="8.7")

@@ -205,7 +205,7 @@ propias.
 - **ORM**: SQLAlchemy
 - **SO Soportado**: Debian 13 (trixie) o superior (Debian 12 ya no se soporta; actualizar con `scripts/dist_upgrade_debian13.sh`)
 - **Webservers**: Nginx y/o Apache
-- **PHP**: 7.3 – 8.5 (lista válida en `install.sh`, `VALID_VERSIONS`)
+- **PHP**: 7.3 – 8.6 (lista válida en `install.sh`, `VALID_VERSIONS`)
 
 ## 📁 Estructura de Archivos
 

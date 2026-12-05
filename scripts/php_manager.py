@@ -8,7 +8,7 @@ from .base import SystemManager
 
 logger = logging.getLogger(__name__)
 
-ALL_VERSIONS = ["7.3", "7.4", "8.0", "8.1", "8.2", "8.3", "8.4", "8.5"]
+ALL_VERSIONS = ["7.3", "7.4", "8.0", "8.1", "8.2", "8.3", "8.4", "8.5", "8.6"]
 
 # Versiones EOL (sin soporte de seguridad oficial de php.net). Se ofrecen porque
 # algunos sitios legacy las necesitan (migraciones), pero se marcan "deprecated"
@@ -358,7 +358,7 @@ class PHPManager(SystemManager):
 
         logger.info(f"Installing PHP {version}...")
 
-        # Make sure Sury repo is present (needed for 8.4, 8.5 on Debian)
+        # Make sure Sury repo is present (needed for 8.4+ on Debian)
         self._ensure_sury_repo()
 
         # Refresh apt cache

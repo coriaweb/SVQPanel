@@ -58,7 +58,7 @@ PHP_INI_TMPL  = "/etc/php/{ver}/fpm/php.ini"
 try:
     from scripts.php_manager import ALL_VERSIONS as PHP_VERSIONS
 except Exception:
-    PHP_VERSIONS = ["7.3", "7.4", "8.0", "8.1", "8.2", "8.3", "8.4", "8.5"]
+    PHP_VERSIONS = ["7.3", "7.4", "8.0", "8.1", "8.2", "8.3", "8.4", "8.5", "8.6"]
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Tuning de recursos del pool PHP-FPM por dominio (Fase 21).

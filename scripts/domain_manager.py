@@ -78,7 +78,7 @@ class DomainManager(SystemManager):
         Args:
             username: System username
             domain_name: Domain name (e.g., example.com)
-            php_version: PHP version (7.4, 8.0-8.5)
+            php_version: PHP version (7.4, 8.0-8.6)
             webserver: "nginx", "apache", o None para auto-detectar
 
         Returns:
