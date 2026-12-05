@@ -196,3 +196,101 @@ def test_puerto_libre():
         assert am.wait_listening(s.getsockname()[1], 1) is True
     finally:
         s.close()
+
+
+# ── Procesos extra (workers y tareas programadas) ────────────────────────────
+def test_validate_processes():
+    ps = am.validate_processes([
+        {"name": "Cola", "type": "service", "command": "./app queue:work", "memory": 256},
+        {"name": "tareas", "type": "timer", "every": "5m", "command": "./app schedule:run"},
+    ])
+    assert ps[0] == {"name": "cola", "type": "service", "command": "./app queue:work", "memory": 256}
+    assert ps[1]["every"] == "5m" and ps[1]["memory"] == 256
+
+
+@pytest.mark.parametrize("items", [
+    [{"name": "a_b", "command": "./a"}],                     # «_» es el separador de las unidades
+    [{"name": "1cola", "command": "./a"}],
+    [{"name": "cola", "command": "./a"}, {"name": "cola", "command": "./b"}],
+    [{"name": "cola", "command": "./a && ./b"}],
+    [{"name": "cola", "type": "otro", "command": "./a"}],
+    [{"name": "t", "type": "timer", "every": "2m", "command": "./a"}],
+    [{"name": "cola", "command": "./a", "memory": 300}],
+    [{"name": f"p{i}", "command": "./a"} for i in range(am.MAX_PROCESSES + 1)],
+    "no es una lista",
+])
+def test_validate_processes_rechaza(items):
+    with pytest.raises(AppError):
+        am.validate_processes(items)
+
+
+def test_render_proc_service():
+    units = am.render_proc_units("ej.com", ME, "/home/u/x", 21003,
+                                 {"name": "cola", "type": "service", "command": "./app queue:work", "memory": 256})
+    assert list(units) == ["svqpanel-app-ej.com_cola.service"]
+    u = units["svqpanel-app-ej.com_cola.service"]
+    assert 'ExecStart="/home/u/x/app" "queue:work"' in u
+    assert "Restart=always" in u and "MemoryMax=256M" in u and f"User={ME}" in u
+    assert "WorkingDirectory=/home/u/x" in u
+    assert "Environment=PORT" not in u          # un worker no debe intentar escuchar
+
+
+def test_render_proc_timer():
+    units = am.render_proc_units("ej.com", ME, "/home/u/x", 21003,
+                                 {"name": "tareas", "type": "timer", "every": "1m",
+                                  "command": "./app schedule:run", "memory": 256})
+    assert set(units) == {"svqpanel-app-ej.com_tareas.service", "svqpanel-app-ej.com_tareas.timer"}
+    svc, tmr = units["svqpanel-app-ej.com_tareas.service"], units["svqpanel-app-ej.com_tareas.timer"]
+    assert "Type=oneshot" in svc and "Restart=" not in svc and "[Install]" not in svc
+    assert "OnCalendar=*:0/1" in tmr and "Unit=svqpanel-app-ej.com_tareas.service" in tmr
+    assert "WantedBy=timers.target" in tmr
+
+
+def test_existing_proc_units_y_startable(tmp_path, monkeypatch):
+    monkeypatch.setattr(am, "UNIT_DIR", str(tmp_path))
+    for n in ("svqpanel-app-ej.com.service", "svqpanel-app-ej.com_cola.service",
+              "svqpanel-app-ej.com_tareas.service", "svqpanel-app-ej.com_tareas.timer",
+              "svqpanel-app-ej.com-queue.service",          # unidad manual del piloto: no es nuestra
+              "svqpanel-app-otro.com_cola.service"):
+        (tmp_path / n).write_text("x")
+    units = am.existing_proc_units("ej.com")
+    assert units == ["svqpanel-app-ej.com_cola.service", "svqpanel-app-ej.com_tareas.service",
+                     "svqpanel-app-ej.com_tareas.timer"]
+    # Se arranca/para el .timer, no el oneshot que dispara
+    assert am._startable(units) == ["svqpanel-app-ej.com_cola.service", "svqpanel-app-ej.com_tareas.timer"]
+
+
+def test_apply_escribe_y_limpia_procesos(tmp_path, monkeypatch):
+    """apply() deja exactamente las unidades de la config y borra las que sobran."""
+    root = tmp_path / "web" / "ej.com"
+    (root / "public_html").mkdir(parents=True)
+    units = tmp_path / "units"
+    units.mkdir()
+    monkeypatch.setattr(am, "UNIT_DIR", str(units))
+    calls = []
+    monkeypatch.setattr(am, "_systemctl", lambda *a, **k: (calls.append(a), (0, "", ""))[1])
+    cfg = _cfg(processes=am.validate_processes([
+        {"name": "cola", "command": "./app queue:work"},
+        {"name": "tareas", "type": "timer", "every": "1m", "command": "./app schedule:run"}]))
+    assert am.apply("ej.com", ME, str(root), cfg)["changed"] is True
+    assert sorted(os.listdir(units)) == ["svqpanel-app-ej.com.service", "svqpanel-app-ej.com_cola.service",
+                                         "svqpanel-app-ej.com_tareas.service", "svqpanel-app-ej.com_tareas.timer"]
+    assert ("restart", "svqpanel-app-ej.com_tareas.timer") in calls
+    assert ("restart", "svqpanel-app-ej.com_tareas.service") not in calls
+    # Segunda vez sin cambios: no reinicia nada
+    calls.clear()
+    assert am.apply("ej.com", ME, str(root), cfg)["changed"] is False
+    assert not [c for c in calls if c[0] == "restart"]
+    # Quitar la cola: su unidad desaparece, el resto sigue
+    cfg2 = dict(cfg, processes=[p for p in cfg["processes"] if p["name"] != "cola"])
+    assert am.apply("ej.com", ME, str(root), cfg2)["changed"] is True
+    assert "svqpanel-app-ej.com_cola.service" not in os.listdir(units)
+    # Un comando inválido en un proceso no deja nada a medio escribir
+    bad = dict(cfg2, command="./otro", processes=[{"name": "x", "type": "service", "command": "./a | b", "memory": 256}])
+    before = {n: (units / n).read_text() for n in os.listdir(units)}
+    with pytest.raises(AppError):
+        am.apply("ej.com", ME, str(root), bad)
+    assert {n: (units / n).read_text() for n in os.listdir(units)} == before
+    # Desactivar: se borra todo
+    am.apply("ej.com", ME, str(root), dict(cfg2, enabled=False))
+    assert os.listdir(units) == []

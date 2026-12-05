@@ -31,7 +31,23 @@
           <BaseButton variant="primary" size="sm" icon="arrow-repeat" :disabled="!!busy" :loading="busy === 'restart'" @click="op('restart')">Reiniciar</BaseButton>
           <BaseButton variant="ghost" size="sm" icon="stop-fill" :disabled="!!busy" :loading="busy === 'stop'" @click="confirmStop">Parar</BaseButton>
         </div>
-        <small class="dd-muted am-hint">Tras subir una versión nueva del programa, pulsa «Reiniciar» para que se cargue.</small>
+        <small class="dd-muted am-hint">Tras subir una versión nueva del programa, pulsa «Reiniciar» para que se cargue. Arrancar, reiniciar y parar actúan también sobre los procesos extra.</small>
+
+        <table v-if="procs.length" class="am-table">
+          <thead><tr><th>Proceso extra</th><th>Tipo</th><th>Estado</th><th>Memoria</th><th>Detalle</th></tr></thead>
+          <tbody>
+            <tr v-for="p in procs" :key="p.name">
+              <td class="mono">{{ p.name }}</td>
+              <td>{{ p.type === 'timer' ? 'Tarea programada' : 'Permanente' }}</td>
+              <td><span class="am-badge" :class="'am-badge--' + procState(p).cls">{{ procState(p).label }}</span></td>
+              <td class="mono">{{ p.memory_mb != null && p.active === 'active' ? p.memory_mb + ' MB' : '—' }}</td>
+              <td class="dd-muted">
+                <template v-if="p.type === 'timer'">Última: {{ p.last_run || 'aún no' }}<template v-if="p.next_run"> · Próxima: {{ p.next_run }}</template></template>
+                <template v-else>{{ p.restarts }} reinicio(s)</template>
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </template>
       <div v-else class="am-off"><i class="bi bi-info-circle"></i> Este dominio es una web PHP normal.</div>
 
@@ -63,6 +79,29 @@
               <option v-for="m in data.memory_options" :key="m" :value="m">{{ m >= 1024 ? m / 1024 + ' GB' : m + ' MB' }}</option>
             </select></label>
         </div>
+
+        <div class="am-subsection">Procesos extra <span class="dd-muted">(opcional, máx. {{ data.max_processes }})</span></div>
+        <p class="dd-muted am-hint" style="margin-top:0">
+          Otros comandos que acompañan a la aplicación, en su misma carpeta: uno <b>permanente</b> (un worker de cola)
+          o una <b>tarea programada</b> que se lanza cada cierto tiempo (el planificador). Si una ejecución se alarga, la siguiente espera.
+        </p>
+        <div v-for="(p, i) in form.processes" :key="i" class="am-proc">
+          <input class="svq-input mono am-proc__name" v-model.trim="p.name" placeholder="nombre" maxlength="20" />
+          <select class="svq-input am-proc__type" v-model="p.type">
+            <option value="service">Permanente</option>
+            <option value="timer">Tarea programada</option>
+          </select>
+          <select v-if="p.type === 'timer'" class="svq-input am-proc__every" v-model="p.every">
+            <option v-for="e in data.every_options" :key="e" :value="e">{{ everyLabel(e) }}</option>
+          </select>
+          <input class="svq-input mono am-proc__cmd" v-model.trim="p.command" placeholder="./mi-app queue:work" />
+          <select class="svq-input am-proc__mem" v-model.number="p.memory">
+            <option v-for="m in data.memory_options" :key="m" :value="m">{{ m >= 1024 ? m / 1024 + ' GB' : m + ' MB' }}</option>
+          </select>
+          <button type="button" class="am-mini" title="Quitar" @click="form.processes.splice(i, 1)"><i class="bi bi-trash"></i></button>
+        </div>
+        <BaseButton v-if="form.processes.length < data.max_processes" variant="ghost" size="sm" icon="plus-lg" @click="addProc">Añadir proceso</BaseButton>
+
         <div class="am-actions">
           <BaseButton v-if="!data.is_app" variant="primary" size="sm" icon="rocket-takeoff" :loading="busy === 'save'" :disabled="!!busy || !form.command" @click="save(true)">Convertir en aplicación</BaseButton>
           <template v-else>
@@ -75,8 +114,32 @@
 
       <!-- Salida -->
       <template v-if="data.is_app">
-        <div class="am-section">Salida del programa</div>
-        <div class="am-actions">
+        <div class="am-section">Archivo .env</div>
+        <p class="dd-muted am-hint" style="margin-top:0">
+          Configuración de la aplicación (base de datos, claves…). Se comprueba el formato antes de guardar y se deja
+          copia en <code>.env.svqpanel.bak</code>. Los cambios se aplican al reiniciar.
+        </p>
+        <div v-if="!envRevealed" class="am-envhidden">
+          <i class="bi bi-eye-slash"></i>
+          <div>Contiene contraseñas y claves: se oculta para que no queden a la vista en pantalla.</div>
+          <BaseButton variant="subtle" size="sm" icon="eye" :loading="envLoading" @click="revealEnv">Mostrar y editar</BaseButton>
+        </div>
+        <template v-else>
+          <textarea class="svq-input mono am-env" v-model="envText" spellcheck="false" rows="18"></textarea>
+          <div class="am-actions">
+            <BaseButton variant="primary" size="sm" icon="save" :loading="busy === 'env-restart'" :disabled="!!busy || envText === envOrig" @click="saveEnv(true)">Guardar y reiniciar</BaseButton>
+            <BaseButton variant="ghost" size="sm" :loading="busy === 'env'" :disabled="!!busy || envText === envOrig" @click="saveEnv(false)">Solo guardar</BaseButton>
+            <BaseButton variant="ghost" size="sm" :disabled="!!busy || envText === envOrig" @click="envText = envOrig">Descartar</BaseButton>
+            <BaseButton variant="ghost" size="sm" icon="eye-slash" @click="envRevealed = false">Ocultar</BaseButton>
+          </div>
+        </template>
+
+        <div class="am-section">Salida</div>
+        <div class="am-actions" style="margin-top:0">
+          <select class="svq-input" style="max-width:16rem" v-model="logProc" @change="loadLog">
+            <option value="">Programa principal</option>
+            <option v-for="p in procs" :key="p.name" :value="p.name">{{ p.name }}</option>
+          </select>
           <BaseButton variant="ghost" size="sm" icon="journal-text" :loading="logLoading" @click="loadLog">{{ log === null ? 'Ver salida' : 'Recargar' }}</BaseButton>
         </div>
         <pre v-if="log !== null" class="am-log mono">{{ log || 'Sin salida todavía.' }}</pre>
@@ -112,10 +175,30 @@ export default {
     const errorMsg = ref('')
     const busy = ref('')
     const warning = ref('')
-    const form = ref({ dir: 'public_html', static_dir: '', command: '', memory: 512 })
+    const form = ref({ dir: 'public_html', static_dir: '', command: '', memory: 512, processes: [] })
     const orig = ref('')
     const log = ref(null)
     const logLoading = ref(false)
+    const logProc = ref('')
+    const envText = ref('')
+    const envOrig = ref('')
+    const envRevealed = ref(false)
+    const envLoading = ref(false)
+    const procs = computed(() => data.value?.status?.processes || [])
+    const procState = (p) => {
+      if (p.type === 'timer') {
+        if (p.timer_active !== 'active') return { cls: 'off', label: 'Parada' }
+        if (p.active === 'activating' || p.active === 'active') return { cls: 'warn', label: 'Ejecutando' }
+        if (p.last_exit != null && p.last_exit !== 0) return { cls: 'bad', label: 'Último fallo (' + p.last_exit + ')' }
+        return { cls: 'ok', label: 'Programada' }
+      }
+      if (p.active === 'active') return { cls: 'ok', label: 'En marcha' }
+      if (p.active === 'activating') return { cls: 'warn', label: 'Arrancando' }
+      if (p.active === 'failed') return { cls: 'bad', label: 'Fallando' }
+      return { cls: 'off', label: 'Parado' }
+    }
+    const everyLabel = (e) => ({ '1m': 'Cada minuto', '5m': 'Cada 5 min', '15m': 'Cada 15 min', '1h': 'Cada hora', '1d': 'Cada día' }[e] || e)
+    const addProc = () => form.value.processes.push({ name: '', type: 'service', every: '1m', command: '', memory: 256 })
 
     const st = computed(() => data.value?.status || {})
     const state = computed(() => {
@@ -130,7 +213,8 @@ export default {
     const setData = (d) => {
       data.value = d
       const c = d.config || {}
-      form.value = { dir: c.dir || 'public_html', static_dir: c.static_dir || '', command: c.command || '', memory: c.memory || 512 }
+      form.value = { dir: c.dir || 'public_html', static_dir: c.static_dir || '', command: c.command || '', memory: c.memory || 512,
+                     processes: (c.processes || []).map(p => ({ every: '1m', ...p })) }
       orig.value = JSON.stringify(form.value)
       warning.value = d.warning || ''
     }
@@ -142,7 +226,10 @@ export default {
     }
     const fail = (e) => store.showNotification('Error: ' + (e.message || 'falló la operación').split('\n')[0], 'danger')
 
-    const applyPreset = (p) => { form.value = { ...form.value, dir: p.dir, static_dir: p.static_dir, command: p.command } }
+    const applyPreset = (p) => {
+      form.value = { ...form.value, dir: p.dir, static_dir: p.static_dir, command: p.command,
+                     processes: (p.processes || []).map(x => ({ every: '1m', ...x })) }
+    }
 
     const save = async (enabled) => {
       busy.value = 'save'
@@ -175,12 +262,34 @@ export default {
     }
     const loadLog = async () => {
       logLoading.value = true
-      try { const r = await api.getApplicationLog(did.value); log.value = r.data?.content || '' }
+      try { const r = await api.getApplicationLog(did.value, 200, logProc.value); log.value = r.data?.content || '' }
       catch (e) { fail(e) } finally { logLoading.value = false }
     }
 
+    const revealEnv = async () => {
+      envLoading.value = true
+      try {
+        const r = await api.getApplicationEnv(did.value)
+        envText.value = envOrig.value = r.data?.content || ''
+        envRevealed.value = true
+      } catch (e) { fail(e) } finally { envLoading.value = false }
+    }
+    const saveEnv = async (restart) => {
+      busy.value = restart ? 'env-restart' : 'env'
+      try {
+        const r = await api.saveApplicationEnv(did.value, envText.value, restart)
+        envOrig.value = envText.value
+        const keep = form.value
+        setData(r.data)
+        form.value = keep
+        store.showNotification(r.data?.output || '.env guardado', r.data?.warning ? 'warning' : 'success')
+        if (r.data?.warning) loadLog()
+      } catch (e) { fail(e) } finally { busy.value = '' }
+    }
+
     onMounted(load)
-    return { data, loading, errorMsg, busy, warning, form, dirty, st, state, log, logLoading,
+    return { data, loading, errorMsg, busy, warning, form, dirty, st, state, log, logLoading, logProc,
+             procs, procState, everyLabel, addProc, envText, envOrig, envRevealed, envLoading, revealEnv, saveEnv,
              load, applyPreset, save, confirmDisable, op, confirmStop, loadLog }
   },
 }
@@ -215,6 +324,21 @@ export default {
 .am-form .svq-input { width:100%; }
 .am-form small { display:block; margin-top:.3rem; font-size:.78rem; line-height:1.4; }
 code { background: var(--surface-inset); padding:.05rem .3rem; border-radius:4px; font-size:.78rem; }
+.am-table { width:100%; border-collapse:collapse; font-size:.84rem; margin-top:.9rem; }
+.am-table th { text-align:left; font-size:.72rem; text-transform:uppercase; color: var(--text-muted); padding:.4rem .5rem; border-bottom:1px solid var(--border); }
+.am-table td { padding:.45rem .5rem; border-bottom:1px solid var(--border); }
+.am-subsection { font-weight:600; font-size:.86rem; margin:1.1rem 0 .4rem; }
+.am-proc { display:flex; flex-wrap:wrap; gap:.4rem; align-items:center; margin-bottom:.45rem; }
+.am-proc__name { width:8rem; }
+.am-proc__type { width:11rem; }
+.am-proc__every { width:8.5rem; }
+.am-proc__cmd { flex:1; min-width:14rem; }
+.am-proc__mem { width:6.5rem; }
+.am-mini { background:none; border:1px solid var(--border); border-radius: var(--radius-sm); width:32px; height:32px; cursor:pointer; color: var(--danger); }
+.am-mini:hover { background: color-mix(in srgb, var(--danger) 10%, transparent); }
+.am-envhidden { display:flex; gap:.75rem; align-items:center; padding:.9rem; border:1px dashed var(--border); border-radius: var(--radius-md); font-size:.86rem; }
+.am-envhidden > div { flex:1; }
+.am-env { width:100%; font-size:.8rem; line-height:1.45; resize:vertical; }
 .am-log { margin:.5rem 0 0; max-height:420px; overflow:auto; font-size:.76rem; line-height:1.4; background: var(--surface-inset); border:1px solid var(--border); border-radius: var(--radius-md); padding:.6rem .75rem; white-space:pre-wrap; word-break:break-word; }
 .mono { font-family: var(--font-mono, monospace); }
 </style>

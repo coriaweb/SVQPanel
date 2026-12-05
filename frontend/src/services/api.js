@@ -1011,7 +1011,13 @@ class APIClient {
   getApplication(domainId)          { return this.get(`/api/domains/${domainId}/application`) }
   saveApplication(domainId, cfg)    { return this.put(`/api/domains/${domainId}/application`, cfg) }
   applicationOp(domainId, op)       { return this.post(`/api/domains/${domainId}/application/${op}`, {}) }
-  getApplicationLog(domainId, lines = 200) { return this.get(`/api/domains/${domainId}/application/log?lines=${lines}`) }
+  getApplicationLog(domainId, lines = 200, process = '') {
+    return this.get(`/api/domains/${domainId}/application/log?lines=${lines}` + (process ? `&process=${encodeURIComponent(process)}` : ''))
+  }
+  getApplicationEnv(domainId)       { return this.get(`/api/domains/${domainId}/application/env`) }
+  saveApplicationEnv(domainId, content, restart = false) {
+    return this.put(`/api/domains/${domainId}/application/env`, { content, restart })
+  }
 
   // ── Laravel (pestaña Laravel del dominio) ──
   getLaravelInfo(domainId)         { return this.get(`/api/domains/${domainId}/laravel/info`) }

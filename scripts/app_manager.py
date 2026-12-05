@@ -16,6 +16,14 @@ Piezas, todas generadas por el panel bajo demanda (nada que instalar):
       PORT/HOST en el entorno, MemoryMax, CPUQuota, Restart=always.
   - Vhost nginx en modo proxy: lo genera DomainManager.regenerate_vhost (que
     lee app_config de la BD), así ninguna regeneración lo pisa.
+  - Procesos extra (config["processes"]), con la misma carpeta y usuario:
+      · "service": otro proceso permanente (un worker de cola…)
+            svqpanel-app-{dominio}_{nombre}.service
+      · "timer": una orden que se lanza cada cierto tiempo (el planificador)
+            svqpanel-app-{dominio}_{nombre}.timer + .service (oneshot)
+    Temporizadores de systemd y no cron: llevan la carpeta de trabajo, no se
+    solapan si una ejecución se alarga y se paran/arrancan con la app. El
+    separador es «_» porque no puede aparecer en un nombre de dominio.
 
 Seguridad:
   - El comando lo escribe el cliente pero corre SIEMPRE como su usuario (mismo
@@ -53,16 +61,25 @@ PORT_MIN, PORT_MAX = 21000, 21999
 
 MEMORY_OPTIONS = (128, 256, 512, 1024, 2048)
 DEFAULTS = {"enabled": False, "dir": "public_html", "command": "", "static_dir": "",
-            "port": None, "memory": 512}
+            "port": None, "memory": 512, "processes": []}
+
+MAX_PROCESSES = 4
+# Cada cuánto se lanza un proceso de tipo "timer" → OnCalendar de systemd.
+EVERY = {"1m": "*:0/1", "5m": "*:0/5", "15m": "*:0/15", "1h": "hourly", "1d": "daily"}
+_PROC_NAME_RE = re.compile(r"^[a-z][a-z0-9]{0,19}\Z")
 
 # Preajustes de la UI (solo rellenan el formulario).
 PRESETS = [
     {"key": "laravel-rust", "label": "Laravel Rust", "dir": "public_html",
-     "command": "./NOMBRE_DEL_BINARIO serve --host 127.0.0.1 --port {port}", "static_dir": "public"},
+     "command": "./NOMBRE_DEL_BINARIO serve --host 127.0.0.1 --port {port}", "static_dir": "public",
+     "processes": [
+         {"name": "cola", "type": "service", "command": "./NOMBRE_DEL_BINARIO queue:work --max-time 3600", "memory": 256},
+         {"name": "tareas", "type": "timer", "every": "1m", "command": "./NOMBRE_DEL_BINARIO schedule:run", "memory": 256},
+     ]},
     {"key": "node", "label": "Node.js", "dir": "public_html",
-     "command": "node server.js", "static_dir": "public"},
+     "command": "node server.js", "static_dir": "public", "processes": []},
     {"key": "binary", "label": "Binario (Rust, Go…)", "dir": "public_html",
-     "command": "./app", "static_dir": ""},
+     "command": "./app", "static_dir": "", "processes": []},
 ]
 
 _DOMAIN_RE = re.compile(r"^[a-z0-9.-]{1,200}\Z")
@@ -142,7 +159,45 @@ def validate_config(data: Dict, is_admin: bool) -> Dict:
         raise AppError("Memoria no válida")
     if cfg["memory"] not in MEMORY_OPTIONS:
         raise AppError("Memoria no permitida")
+    cfg["processes"] = validate_processes(data.get("processes") or [])
     return cfg
+
+
+def validate_processes(items) -> List[Dict]:
+    if not isinstance(items, list):
+        raise AppError("Lista de procesos no válida")
+    if len(items) > MAX_PROCESSES:
+        raise AppError(f"Como mucho {MAX_PROCESSES} procesos extra por aplicación")
+    out, seen = [], set()
+    for it in items:
+        if not isinstance(it, dict):
+            raise AppError("Proceso no válido")
+        name = str(it.get("name") or "").strip().lower()
+        if not _PROC_NAME_RE.match(name):
+            raise AppError(f"Nombre de proceso no válido: «{name}» (minúsculas y números, "
+                           "empieza por letra, máx. 20; p. ej. cola)")
+        if name in seen:
+            raise AppError(f"Hay dos procesos llamados «{name}»")
+        seen.add(name)
+        kind = it.get("type") or "service"
+        if kind not in ("service", "timer"):
+            raise AppError("Tipo de proceso no válido")
+        every = it.get("every") or "1m"
+        if kind == "timer" and every not in EVERY:
+            raise AppError("Frecuencia no válida")
+        command = str(it.get("command") or "").strip()
+        validate_command(command)
+        try:
+            memory = int(it.get("memory") or 256)
+        except (TypeError, ValueError):
+            raise AppError("Memoria no válida")
+        if memory not in MEMORY_OPTIONS:
+            raise AppError("Memoria no permitida")
+        proc = {"name": name, "type": kind, "command": command, "memory": memory}
+        if kind == "timer":
+            proc["every"] = every
+        out.append(proc)
+    return out
 
 
 def app_dir(domain_root: str, cfg: Dict) -> str:
@@ -287,20 +342,116 @@ WantedBy=multi-user.target
 """
 
 
+def proc_unit(domain_name: str, name: str, ext: str = "service") -> str:
+    return f"{UNIT_PREFIX}{domain_name}_{name}.{ext}"
+
+
+def render_proc_units(domain_name: str, owner: str, workdir: str, port: int, proc: Dict) -> Dict[str, str]:
+    """{nombre_de_unidad: contenido} de un proceso extra: un .service, y además
+    un .timer si es de tipo "timer"."""
+    if not _DOMAIN_RE.match(domain_name) or not _PROC_NAME_RE.match(proc["name"]):
+        raise AppError("Nombre no válido para una unidad")
+    if not _PATH_RE.match(workdir) or ".." in workdir:
+        raise AppError("La carpeta de la aplicación tiene caracteres no admitidos (espacios…)")
+    try:
+        pw = pwd.getpwnam(owner)
+    except KeyError:
+        raise AppError(f"El usuario {owner} no existe en el sistema")
+    argv = resolve_exec(validate_command(proc["command"]), workdir, port)
+    exec_start = " ".join(_sd_quote(a) for a in argv)
+    timer = proc["type"] == "timer"
+    common = f"""User={owner}
+Group={pw.pw_gid}
+WorkingDirectory={workdir}
+Environment=HOME={pw.pw_dir}
+ExecStart={exec_start}
+MemoryMax={int(proc['memory'])}M
+CPUQuota=100%
+Nice=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+SyslogIdentifier=app-{domain_name}-{proc['name']}"""
+    head = "# Generado por SVQPanel — no editar (se regenera). Ver scripts/app_manager.py\n"
+    if not timer:
+        return {proc_unit(domain_name, proc["name"]): head + f"""[Unit]
+Description=SVQPanel: proceso «{proc['name']}» de la aplicación de {domain_name}
+After=network-online.target {unit_name(domain_name)}
+StartLimitIntervalSec=300
+StartLimitBurst=10
+
+[Service]
+Type=simple
+{common}
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+"""}
+    return {
+        proc_unit(domain_name, proc["name"]): head + f"""[Unit]
+Description=SVQPanel: tarea «{proc['name']}» de la aplicación de {domain_name}
+
+[Service]
+Type=oneshot
+TimeoutStartSec=3600
+{common}
+""",
+        proc_unit(domain_name, proc["name"], "timer"): head + f"""[Unit]
+Description=SVQPanel: temporizador de la tarea «{proc['name']}» de {domain_name}
+
+[Timer]
+OnCalendar={EVERY[proc['every']]}
+AccuracySec=1s
+Unit={proc_unit(domain_name, proc['name'])}
+
+[Install]
+WantedBy=timers.target
+""",
+    }
+
+
+def existing_proc_units(domain_name: str) -> List[str]:
+    """Ficheros de unidad de procesos extra del dominio (.service y .timer)."""
+    import glob
+    out = []
+    rx = re.compile(rf"^{re.escape(UNIT_PREFIX + domain_name)}_[a-z][a-z0-9]{{0,19}}\.(service|timer)\Z")
+    for p in glob.glob(os.path.join(UNIT_DIR, f"{UNIT_PREFIX}{glob.escape(domain_name)}_*")):
+        if rx.match(os.path.basename(p)):
+            out.append(os.path.basename(p))
+    return sorted(out)
+
+
+def _startable(units: List[str]) -> List[str]:
+    """De una lista de unidades de procesos, las que se arrancan/paran: los
+    .timer y los .service que NO son el oneshot de un temporizador."""
+    timers = {u[:-len(".timer")] for u in units if u.endswith(".timer")}
+    return [u for u in units if u.endswith(".timer") or u[:-len(".service")] not in timers]
+
+
+def _remove_files(units: List[str]) -> None:
+    for u in units:
+        _systemctl("disable", "--now", u, timeout=120)
+    for u in units:
+        try:
+            os.remove(os.path.join(UNIT_DIR, u))
+        except OSError:
+            pass
+        _systemctl("reset-failed", u)
+
+
 def remove_unit(domain_name: str) -> bool:
-    """Para y borra la unidad de la app. True si existía."""
+    """Para y borra la unidad de la app y las de sus procesos extra. True si
+    había algo."""
     if not _DOMAIN_RE.match(domain_name):
         return False
-    path = unit_path(domain_name)
-    if not os.path.lexists(path):
+    units = existing_proc_units(domain_name)
+    if os.path.lexists(unit_path(domain_name)):
+        units.append(unit_name(domain_name))
+    if not units:
         return False
-    u = unit_name(domain_name)
-    _systemctl("disable", "--now", u, timeout=120)
-    try:
-        os.remove(path)
-    except OSError:
-        pass
-    _systemctl("reset-failed", u)
+    _remove_files(units)
     _systemctl("daemon-reload")
     return True
 
@@ -311,26 +462,41 @@ def apply(domain_name: str, owner: str, domain_root: str, cfg: Dict, start: bool
     if not (cfg.get("enabled") and cfg.get("port")):
         return {"changed": remove_unit(domain_name)}
     workdir = app_dir(domain_root, cfg)
-    content = render_unit(domain_name, owner, workdir, cfg)
-    path = unit_path(domain_name)
-    try:
-        with open(path, encoding="utf-8") as f:
-            same = f.read() == content
-    except OSError:
-        same = False
-    u = unit_name(domain_name)
-    if not same:
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(content)
+    # Se renderiza TODO antes de escribir nada: un comando inválido en un
+    # proceso extra no debe dejar la app a medio aplicar.
+    wanted = {unit_name(domain_name): render_unit(domain_name, owner, workdir, cfg)}
+    for proc in cfg.get("processes") or []:
+        wanted.update(render_proc_units(domain_name, owner, workdir, int(cfg["port"]), proc))
+
+    changed = []
+    for name, content in wanted.items():
+        path = os.path.join(UNIT_DIR, name)
+        try:
+            with open(path, encoding="utf-8") as f:
+                same = f.read() == content
+        except OSError:
+            same = False
+        if not same:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(content)
+            changed.append(name)
+    stale = [u for u in existing_proc_units(domain_name) if u not in wanted]
+    if stale:
+        _remove_files(stale)
+    if changed or stale:
         _systemctl("daemon-reload")
     if start:
-        _systemctl("enable", u)
-        if not same:
-            _systemctl("reset-failed", u)
-            _systemctl("restart", u, timeout=120)
-        else:
-            _systemctl("start", u, timeout=120)
-    return {"changed": not same}
+        procs = [n for n in wanted if n != unit_name(domain_name)]
+        for u in [unit_name(domain_name)] + _startable(procs):
+            _systemctl("enable", u)
+            # Un .timer cuyo .service cambió también se reinicia.
+            touched = u in changed or (u.endswith(".timer") and u[:-len(".timer")] + ".service" in changed)
+            if touched:
+                _systemctl("reset-failed", u)
+                _systemctl("restart", u, timeout=120)
+            else:
+                _systemctl("start", u, timeout=120)
+    return {"changed": bool(changed or stale)}
 
 
 def control(domain_name: str, op: str) -> Dict:
@@ -338,12 +504,18 @@ def control(domain_name: str, op: str) -> Dict:
         raise AppError("Operación no soportada")
     if not os.path.lexists(unit_path(domain_name)):
         raise AppError("Este dominio no tiene una aplicación configurada")
-    u = unit_name(domain_name)
-    if op != "stop":
-        _systemctl("reset-failed", u)
-    rc, _, err = _systemctl(op, u, timeout=120)
-    if rc != 0:
-        raise AppError(err or f"systemctl {op} falló")
+    # La app y sus procesos extra van juntos: al subir un binario nuevo hay que
+    # reiniciar también el worker, y parar la app sin parar el planificador no
+    # tendría sentido.
+    errors = []
+    for u in [unit_name(domain_name)] + _startable(existing_proc_units(domain_name)):
+        if op != "stop":
+            _systemctl("reset-failed", u)
+        rc, _, err = _systemctl(op, u, timeout=120)
+        if rc != 0:
+            errors.append(f"{u}: {err or 'falló'}")
+    if errors:
+        raise AppError("\n".join(errors))
     return {"ok": True, "output": {"start": "Aplicación arrancada.", "stop": "Aplicación parada.",
                                    "restart": "Aplicación reiniciada."}[op]}
 
@@ -374,6 +546,7 @@ def status(domain_name: str) -> Optional[Dict]:
 
     mem, peak = num("MemoryCurrent"), num("MemoryPeak")
     return {
+        "processes": processes_status(domain_name),
         "active": props.get("ActiveState", "unknown"),
         "sub": props.get("SubState", ""),
         "result": props.get("Result", ""),
@@ -385,13 +558,51 @@ def status(domain_name: str) -> Optional[Dict]:
     }
 
 
-def logs(domain_name: str, lines: int = 200) -> str:
-    if not os.path.lexists(unit_path(domain_name)):
+def processes_status(domain_name: str) -> List[Dict]:
+    units = existing_proc_units(domain_name)
+    timers = {u[:-len(".timer")] for u in units if u.endswith(".timer")}
+    out = []
+    for u in units:
+        if not u.endswith(".service"):
+            continue
+        base = u[:-len(".service")]
+        name = base.rsplit("_", 1)[1]
+        rc, txt, _ = _systemctl("show", u, "-p", "ActiveState", "-p", "NRestarts", "-p", "MemoryCurrent",
+                                "-p", "Result", "-p", "ExecMainStatus", "-p", "ExecMainExitTimestamp",
+                                "-p", "ActiveEnterTimestamp")
+        p = dict(line.split("=", 1) for line in txt.splitlines() if "=" in line)
+        mem = p.get("MemoryCurrent", "")
+        item = {"name": name, "type": "timer" if base in timers else "service",
+                "active": p.get("ActiveState", "unknown"), "result": p.get("Result", ""),
+                "restarts": int(p["NRestarts"]) if p.get("NRestarts", "").isdigit() else 0,
+                "memory_mb": round(int(mem) / 1048576, 1) if mem.isdigit() else None,
+                "since": p.get("ActiveEnterTimestamp", "")}
+        if base in timers:
+            rc, ttxt, _ = _systemctl("show", base + ".timer", "-p", "ActiveState",
+                                     "-p", "NextElapseUSecRealtime", "-p", "LastTriggerUSec")
+            t = dict(line.split("=", 1) for line in ttxt.splitlines() if "=" in line)
+            code = p.get("ExecMainStatus", "")
+            item.update({"timer_active": t.get("ActiveState", "unknown"),
+                         "last_run": t.get("LastTriggerUSec", ""),
+                         "next_run": t.get("NextElapseUSecRealtime", ""),
+                         "last_exit": int(code) if code.isdigit() else None})
+        out.append(item)
+    return out
+
+
+def logs(domain_name: str, lines: int = 200, process: Optional[str] = None) -> str:
+    if process:
+        if not _PROC_NAME_RE.match(process):
+            raise AppError("Proceso no válido")
+        unit = proc_unit(domain_name, process)
+    else:
+        unit = unit_name(domain_name)
+    if not os.path.lexists(os.path.join(UNIT_DIR, unit)):
         return ""
     lines = max(20, min(int(lines or 200), 2000))
     try:
         r = subprocess.run(["journalctl", "--no-pager", "-o", "short-iso", "-n", str(lines),
-                            "-u", unit_name(domain_name)], capture_output=True, text=True, timeout=30)
+                            "-u", unit], capture_output=True, text=True, timeout=30)
         return (r.stdout or "")[-200_000:]
     except Exception as e:  # noqa: BLE001
         return f"No se pudo leer el journal: {e}"
@@ -403,14 +614,15 @@ def logs(domain_name: str, lines: int = 200) -> str:
 def stop_domain(domain_name: str) -> None:
     """Suspensión: para la app y evita que un reinicio del servidor la levante."""
     if _DOMAIN_RE.match(domain_name) and os.path.lexists(unit_path(domain_name)):
-        _systemctl("disable", "--now", unit_name(domain_name), timeout=120)
+        for u in [unit_name(domain_name)] + _startable(existing_proc_units(domain_name)):
+            _systemctl("disable", "--now", u, timeout=120)
 
 
 def start_domain(domain_name: str) -> None:
     if _DOMAIN_RE.match(domain_name) and os.path.lexists(unit_path(domain_name)):
-        u = unit_name(domain_name)
-        _systemctl("reset-failed", u)
-        _systemctl("enable", "--now", u, timeout=120)
+        for u in [unit_name(domain_name)] + _startable(existing_proc_units(domain_name)):
+            _systemctl("reset-failed", u)
+            _systemctl("enable", "--now", u, timeout=120)
 
 
 def vhost_proxy_for(domain, owner: str) -> Optional[Dict]:
@@ -469,7 +681,7 @@ def reconcile(db) -> Dict:
             if sync_domain(d, db):
                 report["synced"] += 1
     for p in glob.glob(os.path.join(UNIT_DIR, f"{UNIT_PREFIX}*.service")):
-        name = os.path.basename(p)[len(UNIT_PREFIX):-len(".service")]
+        name = os.path.basename(p)[len(UNIT_PREFIX):-len(".service")].split("_", 1)[0]
         if name in known and name not in wanted:
             remove_unit(name)
             report["orphans"] += 1
