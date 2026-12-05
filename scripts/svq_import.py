@@ -528,6 +528,20 @@ def apply_import(data: Dict, db, report=None, progress=None, ops: Ops = None) ->
                 "ipv4": dst_ips.get("ipv4") if d.get("ipv4") else None,
                 "ipv6": None,
             }, unknown)
+            # Dominio «Aplicación»: su puerto local era del servidor de origen;
+            # aquí puede estar ocupado. Se le asigna uno libre (el servicio lo
+            # crea el panel al arrancar o al pulsar Arrancar, ya con los archivos).
+            if getattr(dom, "app_config", None):
+                try:
+                    import json as _json
+                    from scripts import app_manager as _am
+                    _cfg = _am.get_config(dom)
+                    if _cfg.get("port"):
+                        db.flush()
+                        _cfg["port"] = _am.allocate_port(db, exclude_domain_id=dom.id)
+                        dom.app_config = _json.dumps(_cfg)
+                except Exception as _e:
+                    report.fail("web-app", name, _e)
             db.commit()
             note = f"PHP {php}" + (f" (era {d.get('php_version')})" if php != d.get("php_version") else "")
             if not d.get("mail_dns_only"):

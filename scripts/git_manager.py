@@ -178,6 +178,15 @@ def _reload_php(domain: str):
             phpini._reload_fpm(ver)
     except Exception as e:
         logger.warning(f"No se pudo recargar PHP-FPM de {domain}: {e}")
+    # Dominio de tipo «Aplicación»: el proceso sigue en la release anterior hasta
+    # que se reinicia (su carpeta de trabajo es el enlace public_html).
+    try:
+        from scripts import app_manager as am
+        import os as _os
+        if _os.path.lexists(am.unit_path(domain)):
+            am.control(domain, "restart")
+    except Exception as e:
+        logger.warning(f"No se pudo reiniciar la aplicación de {domain}: {e}")
 
 
 # ─────────────────────────────────────────────────────────────────────────────

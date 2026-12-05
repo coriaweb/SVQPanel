@@ -25,6 +25,7 @@ class SettingsUpdate(BaseModel):
     max_upload_mb: Optional[int] = Field(None, ge=1, le=2048)
     max_text_file_mb: Optional[int] = Field(None, ge=1, le=100)
     max_extract_mb: Optional[int] = Field(None, ge=1, le=5120)
+    apps_enabled: Optional[bool] = None
     # 0/None = automatico segun los recursos del servidor
     backup_max_workers: Optional[int] = Field(None, ge=0, le=8)
     panel_hostname: Optional[str] = Field(None, max_length=255)
@@ -89,6 +90,7 @@ class SettingsResponse(BaseModel):
     max_upload_mb: int = 100
     max_text_file_mb: int = 2
     max_extract_mb: int = 500
+    apps_enabled: Optional[bool] = False
     backup_max_workers: Optional[int] = None
     panel_hostname: Optional[str] = None
     ssl_panel_enabled: bool = False

@@ -11,9 +11,11 @@ Dominios de tipo «Aplicación» (proceso propio del cliente tras nginx).
 Convertir es reversible: con enabled=false el dominio vuelve a ser PHP (se
 quita el servicio y el vhost se regenera en su modo normal).
 
-FASE 1: cambiar la configuración es SOLO de admin. El dueño del dominio ve el
-estado y puede arrancar, parar y reiniciar. Abrirlo a clientes necesita antes
-los límites por plan (nº de aplicaciones y memoria), que son de la fase 3.
+Quién puede configurar: el admin siempre. Un cliente (o su reseller) solo si el
+interruptor global está encendido (Ajustes → apps_enabled) y el plan del DUEÑO
+del dominio incluye aplicaciones (apps_limit > 0), dentro de su número máximo y
+de su memoria total (app_memory_mb). El dueño ve siempre el estado de las suyas
+y puede arrancar, parar y reiniciar.
 
 Endpoints `def` (no async): systemctl y el arranque de la app bloquean unos
 segundos y el panel tiene un solo worker.
@@ -58,14 +60,42 @@ def _ctx(domain_id: int, db: Session, user: User):
     return domain, owner
 
 
-def _payload(domain, current_user: User) -> dict:
+def _owner_user(domain, db: Session) -> Optional[User]:
+    return db.query(User).filter(User.id == domain.user_id).first()
+
+
+def _why_not(domain, current_user: User, db: Session) -> Optional[str]:
+    """None si el usuario puede configurar la aplicación; si no, el motivo."""
+    if getattr(current_user, "is_admin", False):
+        return None
+    from api.routes.system import _apps_enabled
+    if not _apps_enabled():
+        return "Las aplicaciones no están activadas en este servidor."
+    owner = _owner_user(domain, db)
+    if not owner or int(getattr(owner, "apps_limit", 0) or 0) <= 0:
+        return "Tu plan no incluye aplicaciones."
+    return None
+
+
+def _payload(domain, current_user: User, db: Session) -> dict:
     from scripts import app_manager as am
     cfg = am.get_config(domain)
+    owner = _owner_user(domain, db)
+    usage = am.user_usage(db, domain.user_id) if owner else {"apps": 0, "memory": 0}
+    why = _why_not(domain, current_user, db)
     return {
         "config": cfg,
         "is_app": am.is_app(domain),
         "status": am.status(domain.domain_name),
-        "can_configure": bool(getattr(current_user, "is_admin", False)),
+        "can_configure": why is None,
+        "cannot_reason": why,
+        "is_admin": bool(getattr(current_user, "is_admin", False)),
+        "plan": {
+            "apps_limit": int(getattr(owner, "apps_limit", 0) or 0) if owner else 0,
+            "app_memory_mb": int(getattr(owner, "app_memory_mb", 0) or 0) if owner else 0,
+            "apps_used": usage["apps"],
+            "memory_used": usage["memory"],
+        },
         "presets": am.PRESETS,
         "memory_options": list(am.MEMORY_OPTIONS),
         "every_options": list(am.EVERY.keys()),
@@ -79,7 +109,7 @@ def application_get(domain_id: int,
                     current_user: User = Depends(require_auth),
                     db: Session = Depends(get_db)):
     domain, _owner = _ctx(domain_id, db, current_user)
-    return {"status": "success", "data": _payload(domain, current_user)}
+    return {"status": "success", "data": _payload(domain, current_user, db)}
 
 
 @router.put("/domains/{domain_id}/application")
@@ -93,17 +123,21 @@ def application_put(domain_id: int, payload: ApplicationConfig, request: Request
     from api.routes.domains import _regenerate_from_domain
     from api.utils.security_audit import log_audit
 
-    if not getattr(current_user, "is_admin", False):
-        raise HTTPException(status_code=403,
-                            detail="Solo el administrador puede configurar aplicaciones por ahora.")
     domain, owner = _ctx(domain_id, db, current_user)
+    is_admin = bool(getattr(current_user, "is_admin", False))
+    why = _why_not(domain, current_user, db)
+    # Devolver el dominio a PHP se permite siempre al que lo gestiona.
+    if why and payload.enabled:
+        raise HTTPException(status_code=403, detail=why)
     if domain.is_suspended and payload.enabled:
         raise HTTPException(status_code=409, detail="El dominio está suspendido.")
     root = get_domain_root(owner, domain.domain_name)
     prev_raw = domain.app_config
     prev = am.get_config(domain)
     try:
-        cfg = am.validate_config(payload.dict(), is_admin=True)
+        cfg = am.validate_config(payload.dict(), is_admin=is_admin)
+        if cfg["enabled"] and not is_admin:
+            am.check_plan(db, _owner_user(domain, db), domain.id, cfg)
         if cfg["enabled"]:
             am.app_dir(root, cfg)        # la carpeta existe y está dentro del dominio
             am.static_root(root, cfg)    # la de estáticos no expone la app
@@ -133,6 +167,7 @@ def application_put(domain_id: int, payload: ApplicationConfig, request: Request
             raise HTTPException(status_code=422, detail=str(e))
         raise HTTPException(status_code=500, detail=f"No se pudo aplicar la aplicación: {e}")
 
+    am.apply_firewall(db)    # solo root, nginx y el dueño llegan al puerto de la app
     if cfg["enabled"] and not am.wait_listening(cfg["port"]):
         warning = (f"El servicio está creado, pero la aplicación todavía no responde en el puerto "
                    f"{cfg['port']}. Revisa la salida de abajo: suele ser un comando mal escrito, "
@@ -142,7 +177,7 @@ def application_put(domain_id: int, payload: ApplicationConfig, request: Request
               after={k: cfg[k] for k in ("enabled", "dir", "command", "static_dir", "port", "memory",
                                          "processes")},
               request=request, success=True)
-    data = _payload(domain, current_user)
+    data = _payload(domain, current_user, db)
     data["output"] = ("Aplicación activada." if cfg["enabled"] else "El dominio vuelve a ser una web PHP.")
     data["warning"] = warning
     return {"status": "success", "data": data}
@@ -168,7 +203,7 @@ def application_op(domain_id: int, op: str, request: Request,
         warning = "La aplicación no responde todavía en su puerto; revisa la salida."
     log_audit(db, user=current_user, category="application", action=op,
               target=domain.domain_name, request=request, success=True)
-    data = _payload(domain, current_user)
+    data = _payload(domain, current_user, db)
     data["output"] = out["output"]
     data["warning"] = warning
     return {"status": "success", "data": data}
@@ -255,7 +290,7 @@ def application_env_put(domain_id: int, payload: EnvRequest, request: Request,
     # Sin el contenido en el audit: lleva contraseñas.
     log_audit(db, user=current_user, category="application", action="env-save",
               target=domain.domain_name, request=request, success=True)
-    data = _payload(domain, current_user)
+    data = _payload(domain, current_user, db)
     data["output"] = output
     data["warning"] = warning
     return {"status": "success", "data": data}

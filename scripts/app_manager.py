@@ -201,12 +201,16 @@ def validate_processes(items) -> List[Dict]:
 
 
 def app_dir(domain_root: str, cfg: Dict) -> str:
-    """Ruta real de la carpeta de la app; debe caer en public_html/ o private/."""
+    """Carpeta de la app. Se VALIDA por su ruta real (debe caer en public_html/
+    o private/ del dominio), pero se devuelve la ruta LÓGICA: con despliegue Git
+    public_html es un enlace a la release activa, y la unidad y el vhost deben
+    seguir a la release nueva tras cada despliegue, no quedarse en la antigua."""
     from scripts.composer_manager import resolve_workdir, ComposerError
     try:
-        return resolve_workdir(domain_root, os.path.join(domain_root, "public_html"), cfg["dir"])
+        resolve_workdir(domain_root, os.path.join(domain_root, "public_html"), cfg["dir"])
     except ComposerError as e:
         raise AppError(str(e))
+    return os.path.join(domain_root.rstrip("/"), cfg["dir"])
 
 
 def static_root(domain_root: str, cfg: Dict) -> Optional[str]:
@@ -214,15 +218,146 @@ def static_root(domain_root: str, cfg: Dict) -> Optional[str]:
     if not cfg.get("static_dir"):
         return None
     base = app_dir(domain_root, cfg)
-    real = os.path.realpath(os.path.join(base, cfg["static_dir"]))
-    if not (real == base or real.startswith(base + "/")):
+    logical = os.path.join(base, cfg["static_dir"])
+    real_base = os.path.realpath(base)
+    real = os.path.realpath(logical)
+    if not (real == real_base or real.startswith(real_base + "/")):
         raise AppError("La carpeta de estáticos debe estar dentro de la carpeta de la aplicación")
-    if real == base:
+    if real == real_base:
         raise AppError("La carpeta de estáticos no puede ser la propia carpeta de la aplicación: "
                        "se podrían descargar el binario, el .env o la base de datos.")
-    if not _PATH_RE.match(real):
+    if not _PATH_RE.match(logical):
         raise AppError("La ruta de estáticos tiene caracteres no admitidos (espacios…)")
-    return real
+    return logical
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Consumo frente al plan (nº de aplicaciones y memoria reservada)
+# ─────────────────────────────────────────────────────────────────────────────
+def config_memory(cfg: Dict) -> int:
+    """MB que reserva una aplicación: el programa + sus procesos extra."""
+    return int(cfg.get("memory") or 0) + sum(int(p.get("memory") or 0)
+                                             for p in cfg.get("processes") or [])
+
+
+def user_usage(db, user_id: int, exclude_domain_id: Optional[int] = None) -> Dict:
+    """Aplicaciones activas del usuario y memoria que tienen reservada."""
+    from api.models.models_domain import Domain
+    apps, memory = 0, 0
+    for d in db.query(Domain).filter(Domain.user_id == user_id,
+                                     Domain.app_config.isnot(None)).all():
+        if exclude_domain_id is not None and d.id == exclude_domain_id:
+            continue
+        cfg = get_config(d)
+        if cfg.get("enabled"):
+            apps += 1
+            memory += config_memory(cfg)
+    return {"apps": apps, "memory": memory}
+
+
+def check_plan(db, owner_user, domain_id: int, cfg: Dict) -> None:
+    """Lanza AppError si activar/guardar `cfg` se sale del plan del dueño.
+    apps_limit: 0 = el plan no incluye aplicaciones. app_memory_mb: MB que puede
+    reservar entre todas (0 = sin tope)."""
+    if not cfg.get("enabled"):
+        return
+    limit = int(getattr(owner_user, "apps_limit", 0) or 0)
+    budget = int(getattr(owner_user, "app_memory_mb", 0) or 0)
+    if limit <= 0:
+        raise AppError("Tu plan no incluye aplicaciones.")
+    used = user_usage(db, owner_user.id, exclude_domain_id=domain_id)
+    if used["apps"] + 1 > limit:
+        raise AppError(f"Tu plan permite {limit} aplicación(es) y ya tienes {used['apps']}.")
+    need = config_memory(cfg)
+    if budget > 0 and used["memory"] + need > budget:
+        raise AppError(f"Memoria insuficiente en tu plan: esta aplicación reserva {need} MB, "
+                       f"ya usas {used['memory']} MB y el máximo es {budget} MB.")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Cortafuegos entre clientes (nftables)
+# ─────────────────────────────────────────────────────────────────────────────
+# Las apps escuchan en 127.0.0.1, cerrado al exterior, pero CUALQUIER usuario del
+# servidor podría conectar a ese puerto saltándose nginx (y con él el SSL, la
+# contraseña del sitio, el bloqueo por país…). Una tabla propia deja llegar a
+# cada puerto solo a root, a nginx y al DUEÑO de esa app (su worker puede llamar
+# a su web). Tabla aparte (inet svqpanel_apps): no toca las reglas del
+# cortafuegos del panel ni depende de sus includes. La regenera el panel en cada
+# cambio, al arrancar y en la vigilancia periódica (un `flush ruleset` ajeno la
+# borraría), así que no necesita nada en install.sh.
+FW_TABLE = "svqpanel_apps"
+
+
+def _fw_ruleset(pairs: List[tuple]) -> str:
+    """Texto nft de la tabla. pairs = [(uid, puerto), …] de las apps activas."""
+    try:
+        web_uid = pwd.getpwnam("www-data").pw_uid
+    except KeyError:
+        web_uid = 33
+    rng = f"{PORT_MIN}-{PORT_MAX}"
+    elements = ""
+    if pairs:
+        elements = "        elements = { " + ", ".join(f"{int(u)} . {int(p)}" for u, p in sorted(set(pairs))) + " }\n"
+    return (
+        f"table inet {FW_TABLE}\n"
+        f"delete table inet {FW_TABLE}\n"
+        f"table inet {FW_TABLE} {{\n"
+        f"    set owners {{\n        typeof meta skuid . tcp dport\n{elements}    }}\n"
+        f"    chain output {{\n"
+        f"        type filter hook output priority 0; policy accept;\n"
+        f'        oifname "lo" tcp dport {rng} meta skuid {{ 0, {web_uid} }} accept\n'
+        f'        oifname "lo" tcp dport {rng} meta skuid . tcp dport @owners accept\n'
+        f'        oifname "lo" tcp dport {rng} reject with tcp reset\n'
+        f"    }}\n}}\n"
+    )
+
+
+def apply_firewall(db) -> bool:
+    """(Re)crea la tabla con las apps activas de la BD. Sin apps, la quita.
+    Best-effort: sin nft instalado o si falla, avisa en el log y sigue."""
+    nft = shutil.which("nft", path=_SYS_PATH)
+    if not nft:
+        return False
+    from api.models.models_domain import Domain
+    from api.models.models_user import User
+    pairs = []
+    for d in db.query(Domain).filter(Domain.app_config.isnot(None)).all():
+        cfg = get_config(d)
+        if not (cfg.get("enabled") and cfg.get("port")):
+            continue
+        u = db.query(User).filter(User.id == d.user_id).first()
+        try:
+            pairs.append((pwd.getpwnam(u.username).pw_uid, int(cfg["port"])))
+        except (KeyError, AttributeError):
+            continue
+    try:
+        if not pairs:
+            subprocess.run([nft, "delete", "table", "inet", FW_TABLE], capture_output=True, timeout=20)
+            return True
+        r = subprocess.run([nft, "-f", "-"], input=_fw_ruleset(pairs), capture_output=True,
+                           text=True, timeout=20)
+        if r.returncode != 0:
+            logger.warning(f"Cortafuegos de aplicaciones: {r.stderr.strip()[:300]}")
+            return False
+        return True
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"Cortafuegos de aplicaciones: {e}")
+        return False
+
+
+def firewall_health(db) -> bool:
+    """Vigilancia periódica: si hay apps y la tabla ha desaparecido (reinicio de
+    nftables, `flush ruleset`…), se vuelve a poner. True si la repuso."""
+    import glob
+    if not glob.glob(os.path.join(UNIT_DIR, f"{UNIT_PREFIX}*.service")):
+        return False
+    nft = shutil.which("nft", path=_SYS_PATH)
+    if not nft:
+        return False
+    r = subprocess.run([nft, "list", "table", "inet", FW_TABLE], capture_output=True, timeout=20)
+    if r.returncode == 0:
+        return False
+    return apply_firewall(db)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -685,4 +820,5 @@ def reconcile(db) -> Dict:
         if name in known and name not in wanted:
             remove_unit(name)
             report["orphans"] += 1
+    apply_firewall(db)
     return report

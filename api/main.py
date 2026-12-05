@@ -566,6 +566,13 @@ def _run_migrations():
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS traffic_quota_mb_month INTEGER DEFAULT 10240",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS mailboxes_limit INTEGER DEFAULT 10",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS dns_zones_limit INTEGER DEFAULT 10",
+        # Aplicaciones (dominios con proceso propio): límites por plan/usuario e
+        # interruptor global. apps_limit 0 = el plan no las incluye.
+        "ALTER TABLE plans ADD COLUMN IF NOT EXISTS apps_limit INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE plans ADD COLUMN IF NOT EXISTS app_memory_mb INTEGER NOT NULL DEFAULT 512",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS apps_limit INTEGER DEFAULT 0",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS app_memory_mb INTEGER DEFAULT 512",
+        "ALTER TABLE settings ADD COLUMN IF NOT EXISTS apps_enabled BOOLEAN DEFAULT FALSE",
         # Stats que el cron va actualizando (Fase 13.2)
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS disk_used_mb INTEGER DEFAULT 0",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS traffic_used_mb_month INTEGER DEFAULT 0",

@@ -27,7 +27,7 @@
         <thead>
           <tr>
             <th>Nombre</th><th>Propietario</th><th>Disco</th><th>Tráfico/mes</th>
-            <th>Dominios</th><th v-if="hasDb">BDs</th><th v-if="hasMail">Buzones</th><th>DNS</th>
+            <th>Dominios</th><th v-if="hasDb">BDs</th><th v-if="hasMail">Buzones</th><th>DNS</th><th>Aplicaciones</th>
             <th style="text-align:center">Usuarios</th><th style="text-align:right">Acciones</th>
           </tr>
         </thead>
@@ -48,6 +48,7 @@
             <td v-if="hasDb">{{ unlim(p.databases_limit) }}</td>
             <td v-if="hasMail">{{ unlim(p.mailboxes_limit) }}</td>
             <td>{{ unlim(p.dns_zones_limit) }}</td>
+            <td>{{ appsText(p) }}</td>
             <td style="text-align:center"><span class="pl-badge pl-badge--off">{{ p.users_count }}</span></td>
             <td style="text-align:right">
               <div style="display:flex;gap:4px;justify-content:flex-end">
@@ -85,6 +86,7 @@
           <div v-if="hasDb"><span>BDs</span><b>{{ unlim(p.databases_limit) }}</b></div>
           <div v-if="hasMail"><span>Buzones</span><b>{{ unlim(p.mailboxes_limit) }}</b></div>
           <div><span>DNS</span><b>{{ unlim(p.dns_zones_limit) }}</b></div>
+          <div><span>Aplicaciones</span><b>{{ appsText(p) }}</b></div>
         </div>
       </div>
     </div>
@@ -141,6 +143,16 @@
           <div class="col-md-3">
             <label class="form-label small">Zonas DNS</label>
             <input type="number" class="form-control form-control-sm" v-model.number="form.dns_zones_limit" min="0">
+          </div>
+          <div class="col-md-3">
+            <label class="form-label small">Aplicaciones</label>
+            <input type="number" class="form-control form-control-sm" v-model.number="form.apps_limit" min="0" max="100">
+            <div class="form-text">Dominios con programa propio (Rust, Node…). <b>0 = no incluidas</b>.</div>
+          </div>
+          <div class="col-md-3">
+            <label class="form-label small">Memoria para aplicaciones (MB)</label>
+            <input type="number" class="form-control form-control-sm" v-model.number="form.app_memory_mb" min="0" step="128" :disabled="!form.apps_limit">
+            <div class="form-text">Total entre todas sus aplicaciones y procesos. 0 = sin tope.</div>
           </div>
 
           <div class="col-12">
@@ -200,6 +212,8 @@ function emptyForm() {
     databases_limit: 5,
     mailboxes_limit: 10,
     dns_zones_limit: 10,
+    apps_limit: 0,
+    app_memory_mb: 512,
     is_default: false,
   }
 }
@@ -212,6 +226,11 @@ function formatMB(mb) {
   return mb + ' MB'
 }
 function unlim(v) { return v === 0 ? '∞' : v }
+// En aplicaciones 0 NO es ilimitado: es que el plan no las incluye.
+function appsText(p) {
+  if (!p.apps_limit) return 'No'
+  return p.apps_limit + ' · ' + (p.app_memory_mb ? formatMB(p.app_memory_mb) : 'sin tope')
+}
 
 function canEdit(plan) {
   if (isAdmin.value) return true
@@ -254,6 +273,8 @@ function clonePlan(p) {
     databases_limit: p.databases_limit,
     mailboxes_limit: p.mailboxes_limit,
     dns_zones_limit: p.dns_zones_limit,
+    apps_limit: p.apps_limit || 0,
+    app_memory_mb: p.app_memory_mb ?? 512,
     is_default: false,
   }
   showForm.value = true

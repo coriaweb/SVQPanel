@@ -56,6 +56,12 @@
       <!-- Configuración (solo admin en esta fase) -->
       <template v-if="data.can_configure">
         <div class="am-section">Configuración</div>
+        <div v-if="!data.is_admin && data.plan" class="am-plan dd-muted">
+          <i class="bi bi-info-circle"></i>
+          Tu plan: {{ data.plan.apps_used }} de {{ data.plan.apps_limit }} aplicación(es) en uso ·
+          memoria reservada {{ data.plan.memory_used }} MB<template v-if="data.plan.app_memory_mb"> de {{ data.plan.app_memory_mb }} MB</template>.
+          Esta configuración reserva <b>{{ formMemory }} MB</b>.
+        </div>
         <div class="am-presets">
           <span class="dd-muted">Rellenar con:</span>
           <button v-for="p in data.presets" :key="p.key" type="button" class="am-chip" :disabled="!!busy" @click="applyPreset(p)">{{ p.label }}</button>
@@ -110,7 +116,7 @@
           </template>
         </div>
       </template>
-      <p v-else-if="!data.is_app" class="dd-muted am-hint">Convertir un dominio en aplicación lo hace el administrador del servidor.</p>
+      <p v-else-if="!data.is_app" class="dd-muted am-hint">{{ data.cannot_reason || 'Convertir un dominio en aplicación lo hace el administrador del servidor.' }}</p>
 
       <!-- Salida -->
       <template v-if="data.is_app">
@@ -209,6 +215,8 @@ export default {
       return { cls: 'off', label: 'Parada' }
     })
     const dirty = computed(() => JSON.stringify(form.value) !== orig.value)
+    const formMemory = computed(() => (form.value.memory || 0) +
+      (form.value.processes || []).reduce((s, p) => s + (p.memory || 0), 0))
 
     const setData = (d) => {
       data.value = d
@@ -288,7 +296,7 @@ export default {
     }
 
     onMounted(load)
-    return { data, loading, errorMsg, busy, warning, form, dirty, st, state, log, logLoading, logProc,
+    return { data, loading, errorMsg, busy, warning, form, dirty, formMemory, st, state, log, logLoading, logProc,
              procs, procState, everyLabel, addProc, envText, envOrig, envRevealed, envLoading, revealEnv, saveEnv,
              load, applyPreset, save, confirmDisable, op, confirmStop, loadLog }
   },
@@ -315,6 +323,7 @@ export default {
 .am-warn { display:flex; gap:.5rem; align-items:flex-start; font-size:.84rem; line-height:1.45; padding:.6rem .75rem; margin-top:.75rem; border-radius: var(--radius-md); border:1px solid color-mix(in srgb, var(--warning, #d97706) 40%, var(--border)); background: color-mix(in srgb, var(--warning, #d97706) 10%, transparent); }
 .am-warn > i { color: var(--warning, #d97706); margin-top:.1rem; }
 .am-section { font-weight:600; font-size:.9rem; margin:1.25rem 0 .5rem; padding-top:1rem; border-top:1px solid var(--border); }
+.am-plan { font-size:.82rem; line-height:1.45; margin-bottom:.75rem; }
 .am-presets { display:flex; flex-wrap:wrap; gap:.4rem; align-items:center; margin-bottom:.75rem; font-size:.84rem; }
 .am-chip { background: var(--surface); border:1px solid var(--border); border-radius: var(--radius-md); padding:.25rem .6rem; font-size:.82rem; color: var(--text); cursor:pointer; }
 .am-chip:hover:not(:disabled) { background: var(--surface-inset); }

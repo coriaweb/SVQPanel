@@ -38,6 +38,9 @@ class Settings(Base):
     max_upload_mb = Column(Integer, default=2048)            # MB máximo por archivo
     max_text_file_mb = Column(Integer, default=2)            # MB máximo para editar en el panel
     max_extract_mb = Column(Integer, default=5120)           # MB máximo para extraer ZIPs
+    # Permitir a los CLIENTES convertir sus dominios en aplicaciones (según su
+    # plan). Apagado por defecto. El admin puede siempre.
+    apps_enabled = Column(Boolean, default=False)
 
     # Copias de seguridad: cuántos dominios se procesan a la vez. NULL/0 =
     # automático según CPU, RAM y carga del servidor (scripts/worker_pool.py).

@@ -71,6 +71,8 @@ def _to_response(db: Session, plan: Plan) -> PlanResponse:
         databases_limit=plan.databases_limit,
         mailboxes_limit=plan.mailboxes_limit,
         dns_zones_limit=plan.dns_zones_limit,
+        apps_limit=plan.apps_limit or 0,
+        app_memory_mb=plan.app_memory_mb if plan.app_memory_mb is not None else 512,
         is_default=plan.is_default,
         users_count=_users_count(db, plan.id),
         created_at=plan.created_at,
@@ -149,6 +151,8 @@ async def create_plan(
         databases_limit=payload.databases_limit,
         mailboxes_limit=payload.mailboxes_limit,
         dns_zones_limit=payload.dns_zones_limit,
+        apps_limit=payload.apps_limit,
+        app_memory_mb=payload.app_memory_mb,
         is_default=payload.is_default,
     )
     db.add(plan)

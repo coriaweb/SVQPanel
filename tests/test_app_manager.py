@@ -306,3 +306,80 @@ def test_php_86_admitido():
     assert "8.6" in ALL_VERSIONS and "8.6" in PHP_VERSIONS and "8.6" not in DEPRECATED_VERSIONS
     with pytest.raises(Exception):
         DomainUpdate(php_version="8.7")
+
+
+# ── Límites del plan ─────────────────────────────────────────────────────────
+class _Q:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def filter(self, *a, **k):
+        return self
+
+    def all(self):
+        return self.rows
+
+
+class _DB:
+    def __init__(self, domains):
+        self.domains = domains
+
+    def query(self, *a):
+        return _Q(self.domains)
+
+
+def _dom(id_, cfg):
+    import json
+    from types import SimpleNamespace
+    return SimpleNamespace(id=id_, user_id=7, app_config=json.dumps(cfg) if cfg else None)
+
+
+def _owner(apps_limit, app_memory_mb):
+    from types import SimpleNamespace
+    return SimpleNamespace(id=7, apps_limit=apps_limit, app_memory_mb=app_memory_mb)
+
+
+def test_config_memory_suma_procesos():
+    assert am.config_memory({"memory": 512, "processes": [{"memory": 256}, {"memory": 128}]}) == 896
+
+
+def test_check_plan():
+    otra = _dom(1, {"enabled": True, "port": 21000, "memory": 512, "processes": [{"memory": 256}]})
+    apagada = _dom(2, {"enabled": False, "port": 21001, "memory": 2048})
+    db = _DB([otra, apagada])
+    nueva = {"enabled": True, "memory": 256, "processes": []}
+    assert am.user_usage(db, 7) == {"apps": 1, "memory": 768}
+    am.check_plan(db, _owner(2, 1024), 3, nueva)                      # cabe: 768 + 256
+    with pytest.raises(AppError, match="no incluye"):
+        am.check_plan(db, _owner(0, 1024), 3, nueva)                  # plan sin aplicaciones
+    with pytest.raises(AppError, match="ya tienes 1"):
+        am.check_plan(db, _owner(1, 4096), 3, nueva)                  # nº máximo
+    with pytest.raises(AppError, match="Memoria insuficiente"):
+        am.check_plan(db, _owner(5, 1000), 3, nueva)                  # 768 + 256 > 1000
+    am.check_plan(db, _owner(5, 0), 3, dict(nueva, memory=2048))      # 0 = sin tope de memoria
+    # Editar la que ya existe no cuenta doble
+    am.check_plan(db, _owner(1, 768), 1, {"enabled": True, "memory": 512, "processes": [{"memory": 256}]})
+    # Desactivar siempre se puede
+    am.check_plan(db, _owner(0, 0), 1, {"enabled": False})
+
+
+def test_reglas_cortafuegos():
+    r = am._fw_ruleset([(1002, 21001), (1001, 21000), (1001, 21000)])
+    assert "table inet svqpanel_apps {" in r
+    assert "elements = { 1001 . 21000, 1002 . 21001 }" in r           # sin repetidos, ordenado
+    assert f'tcp dport {am.PORT_MIN}-{am.PORT_MAX} meta skuid . tcp dport @owners accept' in r
+    assert r.rstrip().splitlines()[-3].strip().endswith("reject with tcp reset")
+    assert "flush ruleset" not in r                                   # nunca toca otras tablas
+    assert "elements" not in am._fw_ruleset([])
+
+
+def test_rutas_logicas_con_public_html_enlazado(tmp_path):
+    """Con despliegue Git public_html es un enlace a la release: la app y sus
+    estáticos deben seguir al enlace, no quedar fijados a la release."""
+    root = tmp_path / "web" / "ej.com"
+    rel = root / "git" / "releases" / "r1"
+    (rel / "public").mkdir(parents=True)
+    os.symlink(rel, root / "public_html")
+    cfg = dict(am.DEFAULTS, dir="public_html", static_dir="public")
+    assert am.app_dir(str(root), cfg) == f"{root}/public_html"
+    assert am.static_root(str(root), cfg) == f"{root}/public_html/public"

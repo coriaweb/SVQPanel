@@ -39,6 +39,11 @@ class Plan(Base):
     databases_limit         = Column(Integer, default=5)
     mailboxes_limit         = Column(Integer, default=10)
     dns_zones_limit         = Column(Integer, default=10)
+    # Aplicaciones (dominios con proceso propio). OJO: aquí 0 = el plan NO las
+    # incluye (no «ilimitado» como en el resto). app_memory_mb = MB que el
+    # cliente puede reservar entre todas sus apps y procesos (0 = sin tope).
+    apps_limit              = Column(Integer, default=0)
+    app_memory_mb           = Column(Integer, default=512)
 
     # Si true, al crear un usuario nuevo bajo este owner sin plan explícito,
     # se aplica este. Solo puede haber 1 default por owner (UNIQUE parcial).
@@ -69,6 +74,8 @@ class Plan(Base):
             "databases_limit":        self.databases_limit,
             "mailboxes_limit":        self.mailboxes_limit,
             "dns_zones_limit":        self.dns_zones_limit,
+            "apps_limit":             self.apps_limit or 0,
+            "app_memory_mb":          self.app_memory_mb if self.app_memory_mb is not None else 512,
             "plan_id":                self.id,
             "plan_name":              self.name,
         }

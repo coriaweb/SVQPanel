@@ -49,6 +49,9 @@ class User(Base):
     databases_limit        = Column(Integer, default=5)
     mailboxes_limit        = Column(Integer, default=10)
     dns_zones_limit        = Column(Integer, default=10)
+    # Aplicaciones: 0 = no incluidas (ver models_plan). MB reservables en total.
+    apps_limit             = Column(Integer, default=0)
+    app_memory_mb          = Column(Integer, default=512)
     disk_quota_mb          = Column(Integer, default=1024)
     traffic_quota_mb_month = Column(Integer, default=10240)
 

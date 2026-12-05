@@ -427,6 +427,21 @@
           </div>
         </div>
 
+        <div class="card" style="margin-top:1rem">
+          <div class="card-header"><i class="bi bi-cpu me-2"></i> Aplicaciones (Rust, Go, Node.js…)</div>
+          <div class="card-body">
+            <div class="form-check form-switch">
+              <input class="form-check-input" type="checkbox" id="st-apps" v-model="form.apps_enabled">
+              <label class="form-check-label" for="st-apps">Permitir a los clientes convertir sus dominios en aplicaciones</label>
+            </div>
+            <div class="form-text">
+              Una aplicación es un programa propio del cliente que el panel mantiene en marcha, con nginx delante.
+              Solo podrán usarlo los clientes cuyo <b>plan</b> incluya aplicaciones (Planes → Aplicaciones), dentro de su
+              número máximo y de su memoria. Como administrador puedes configurarlas siempre, esté o no activado.
+            </div>
+          </div>
+        </div>
+
       </div>
 
       <!-- PHP Versions Management -->
@@ -1751,6 +1766,7 @@ export default {
       max_upload_mb: 2048,
       max_text_file_mb: 2,
       max_extract_mb: 5120,
+      apps_enabled: false,
       backup_max_workers: 0,   // 0 = automatico segun recursos del servidor
       pwd_min_length: 12,
       pwd_require_upper: true,
@@ -1863,6 +1879,7 @@ export default {
         form.max_upload_mb = data.max_upload_mb || 2048
         form.max_text_file_mb = data.max_text_file_mb || 2
         form.max_extract_mb = data.max_extract_mb || 5120
+        form.apps_enabled = !!data.apps_enabled
         form.backup_max_workers = data.backup_max_workers || 0
         // Política de contraseñas
         form.pwd_min_length = data.pwd_min_length ?? 12
@@ -1894,6 +1911,7 @@ export default {
           max_upload_mb: form.max_upload_mb,
           max_text_file_mb: form.max_text_file_mb,
           max_extract_mb: form.max_extract_mb,
+          apps_enabled: !!form.apps_enabled,
           backup_max_workers: form.backup_max_workers || null,
           pwd_min_length: form.pwd_min_length,
           pwd_require_upper: form.pwd_require_upper,

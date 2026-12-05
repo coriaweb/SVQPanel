@@ -51,6 +51,8 @@ class UserResponse(BaseModel):
     databases_limit:        Optional[int] = 0
     mailboxes_limit:        Optional[int] = 0
     dns_zones_limit:        Optional[int] = 0
+    apps_limit:             Optional[int] = 0
+    app_memory_mb:          Optional[int] = 0
     disk_quota_mb:          Optional[int] = 0
     traffic_quota_mb_month: Optional[int] = 0
     # Stats (Fase 13.2 — pueden ser 0 si el cron aún no corrió)

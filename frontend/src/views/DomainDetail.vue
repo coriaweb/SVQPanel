@@ -1542,12 +1542,13 @@ export default {
       } else if (detectedApp.value?.app === 'laravel') {
         tabs.splice(1, 0, { key: 'laravel', label: 'Laravel', icon: 'box-seam' })
       }
-      // Pestaña Aplicación: si el dominio ya lo es (la ve también su dueño) o,
-      // para convertirlo, solo el admin (fase 1).
+      // Pestaña Aplicación: si el dominio ya lo es, la ve siempre su dueño. Para
+      // convertirlo: el admin siempre; los clientes, si está activado en Ajustes
+      // (feature "apps"; el plan lo comprueba el servidor y lo explica la pestaña).
       let isApp = false
       try { isApp = !!JSON.parse(domain.value?.app_config || '{}').enabled } catch (e) { isApp = false }
       if (isApp) tabs.splice(1, 0, { key: 'application', label: 'Aplicación', icon: 'cpu' })
-      else if (store.currentUser?.is_admin) {
+      else if (store.currentUser?.is_admin || store.features?.apps === true) {
         const i = tabs.findIndex(t => t.key === 'advanced')
         tabs.splice(i < 0 ? tabs.length : i, 0, { key: 'application', label: 'Aplicación', icon: 'cpu' })
       }

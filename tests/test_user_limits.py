@@ -26,7 +26,8 @@ class _DB:
 
 def _plan(**kw):
     vals = dict(id=3, name="AVANZADO", disk_quota_mb=1000, traffic_quota_mb_month=2000,
-                domains_limit=15, databases_limit=10, mailboxes_limit=50, dns_zones_limit=15)
+                domains_limit=15, databases_limit=10, mailboxes_limit=50, dns_zones_limit=15,
+                apps_limit=0, app_memory_mb=512)
     vals.update(kw)
     p = SimpleNamespace(**vals)
     p.snapshot = lambda: {f: getattr(p, f) for f in user_limits.LIMIT_FIELDS} | {
@@ -37,7 +38,8 @@ def _plan(**kw):
 def _user(**kw):
     vals = dict(plan_id=3, plan_name="AVANZADO", disk_quota_mb=1000,
                 traffic_quota_mb_month=2000, domains_limit=15, databases_limit=10,
-                mailboxes_limit=50, dns_zones_limit=15)
+                mailboxes_limit=50, dns_zones_limit=15,
+                apps_limit=0, app_memory_mb=512)
     vals.update(kw)
     return SimpleNamespace(**vals)
 

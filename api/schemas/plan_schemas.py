@@ -19,6 +19,8 @@ class PlanBase(BaseModel):
     databases_limit:        int           = Field(5,     ge=0)
     mailboxes_limit:        int           = Field(10,    ge=0)
     dns_zones_limit:        int           = Field(10,    ge=0)
+    apps_limit:             int           = Field(0,     ge=0, le=100)    # 0 = no incluidas
+    app_memory_mb:          int           = Field(512,   ge=0, le=65536)  # 0 = sin tope
     is_default:             bool          = False
 
     @field_validator("name")
@@ -46,6 +48,8 @@ class PlanUpdate(BaseModel):
     databases_limit:        Optional[int]  = Field(None, ge=0)
     mailboxes_limit:        Optional[int]  = Field(None, ge=0)
     dns_zones_limit:        Optional[int]  = Field(None, ge=0)
+    apps_limit:             Optional[int]  = Field(None, ge=0, le=100)
+    app_memory_mb:          Optional[int]  = Field(None, ge=0, le=65536)
     is_default:             Optional[bool] = None
 
     _vk_name = field_validator("name")(PlanBase._vk_name.__func__)

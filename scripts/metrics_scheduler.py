@@ -84,6 +84,17 @@ def _loop():
                 _bouncer_health_once()
             except Exception:
                 logger.exception("Error en bouncer-health")
+            try:   # la tabla nft de las aplicaciones de cliente (si la borraron)
+                from api.models.database import SessionLocal
+                from scripts import app_manager
+                _db = SessionLocal()
+                try:
+                    if app_manager.firewall_health(_db):
+                        logger.warning("Cortafuegos de aplicaciones repuesto (la tabla nft había desaparecido)")
+                finally:
+                    _db.close()
+            except Exception:
+                logger.exception("Error en la vigilancia del cortafuegos de aplicaciones")
         time.sleep(INTERVAL_SECONDS)
 
 

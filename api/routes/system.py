@@ -40,10 +40,28 @@ def installed_features() -> dict:
     }
 
 
+def _apps_enabled() -> bool:
+    """¿Pueden los clientes usar «Aplicaciones»? (Ajustes → interruptor global)."""
+    try:
+        from api.models.database import SessionLocal
+        from api.models.models_settings import Settings
+        db = SessionLocal()
+        try:
+            s = db.query(Settings).filter(Settings.id == 1).first()
+            return bool(s and getattr(s, "apps_enabled", False))
+        finally:
+            db.close()
+    except Exception:
+        return False
+
+
 @router.get("/system/features")
 async def get_installed_features(_=Depends(require_auth)):
-    """Componentes opcionales instalados en este servidor."""
-    return installed_features()
+    """Componentes opcionales instalados en este servidor, más las funciones
+    que el admin activa en Ajustes (apps = «Aplicaciones» para clientes)."""
+    features = installed_features()
+    features["apps"] = _apps_enabled()
+    return features
 
 
 @router.get("/system/stats")

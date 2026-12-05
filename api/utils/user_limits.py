@@ -19,6 +19,8 @@ LIMIT_FIELDS = (
     "databases_limit",
     "mailboxes_limit",
     "dns_zones_limit",
+    "apps_limit",
+    "app_memory_mb",
 )
 
 
