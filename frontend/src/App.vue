@@ -270,7 +270,7 @@ export default {
         items: [
           { to: '/dashboard', label: 'Inicio',     icon: 'bi-speedometer2' },
           { to: '/domains',   label: 'Dominios',   icon: 'bi-globe2' },
-          { to: '/databases', label: 'Bases de datos', icon: 'bi-database', feature: 'mariadb' },
+          { to: '/databases', label: 'Bases de datos', icon: 'bi-database', feature: 'databases' },
         ],
       },
       {

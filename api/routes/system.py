@@ -56,11 +56,21 @@ def _apps_enabled() -> bool:
 
 
 @router.get("/system/features")
-async def get_installed_features(_=Depends(require_auth)):
+async def get_installed_features(current_user=Depends(require_auth)):
     """Componentes opcionales instalados en este servidor, más las funciones
     que el admin activa en Ajustes (apps = «Aplicaciones» para clientes)."""
     features = installed_features()
     features["apps"] = _apps_enabled()
+    # PostgreSQL para clientes (instancia aparte) y la vista «Bases de datos»:
+    # se muestra si hay CUALQUIERA de los dos motores. Al admin siempre, porque
+    # es desde esa vista donde se activa PostgreSQL en un servidor sin MariaDB.
+    try:
+        from scripts import pg_clients
+        features["pgsql"] = pg_clients.enabled()
+    except Exception:
+        features["pgsql"] = False
+    features["databases"] = bool(features["mariadb"] or features["pgsql"]
+                                 or getattr(current_user, "is_admin", False))
     return features
 
 

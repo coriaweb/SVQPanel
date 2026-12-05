@@ -224,6 +224,31 @@ def copy_database(remote: Remote, name: str, charset: str = "utf8mb4",
             raise CopyError(f"No se pudo {side} la BD {name}: {err[-400:]}")
 
 
+def pg_dump_remote_cmd(name: str, port: int) -> str:
+    """Orden que, en el ORIGEN, vuelca una base PostgreSQL de cliente por stdout."""
+    if not re.fullmatch(r"[a-z][a-z0-9_]{0,62}", name or ""):
+        raise CopyError(f"Nombre de BD PostgreSQL no válido: {name!r}")
+    return (f"cd / && runuser -u postgres -- pg_dump -p {int(port)} --no-owner --no-acl "
+            f"{shlex.quote(name)}")
+
+
+def copy_pg_database(remote: Remote, name: str, src_port: int,
+                     restore: Optional[Callable] = None, timeout: int = 12 * 3600) -> None:
+    """Sustituye la base del destino por el volcado del origen, en streaming.
+    Usa la restauración segura (base temporal + conectado como el dueño): si el
+    volcado falla a medias, la base del destino no se toca. Repetir (resincronizar)
+    la deja idéntica al origen."""
+    if restore is None:
+        from scripts.pg_clients import restore_from_argv as restore
+    try:
+        restore(name, remote.ssh(pg_dump_remote_cmd(name, src_port), compress=True),
+                timeout=timeout, source_env=remote.env())
+    except CopyError:
+        raise
+    except Exception as e:
+        raise CopyError(f"No se pudo copiar la BD PostgreSQL {name}: {e}")
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Verificación
 # ─────────────────────────────────────────────────────────────────────────────
@@ -311,7 +336,8 @@ def verify(remote: Remote, username: str, domains: List[str], mail_domains: List
 def run_copy(cfg: Dict, data: Dict, report, progress=None,
              runner: Callable = subprocess.run, popen: Callable = subprocess.Popen,
              local_sql: Optional[Callable] = None, local_rows: Optional[Callable] = None,
-             mariadb_bin: Optional[str] = None, do_verify: bool = True) -> Dict:
+             mariadb_bin: Optional[str] = None, do_verify: bool = True,
+             pg_restore: Optional[Callable] = None) -> Dict:
     from scripts.hestia_import import NullProgress
     progress = progress or NullProgress()
     username = data["username"]
@@ -339,6 +365,18 @@ def run_copy(cfg: Dict, data: Dict, report, progress=None,
                 report.ok("copy-db", name, "volcado completo")
             except Exception as e:
                 report.fail("copy-db", name, e)
+        # Bases PostgreSQL de clientes (instancia aparte en origen y destino)
+        pg_port = (data.get("pgsql") or {}).get("port")
+        for c in t.get("client_pg_databases", []):
+            name = c["db_name"]
+            progress.set_phase(f"Copiando la base de datos PostgreSQL {name}…")
+            try:
+                if not pg_port:
+                    raise CopyError("el export no trae el puerto de PostgreSQL del origen")
+                copy_pg_database(remote, name, pg_port, restore=pg_restore)
+                report.ok("copy-pg", name, "volcado completo")
+            except Exception as e:
+                report.fail("copy-pg", name, e)
         if do_verify:
             progress.set_phase("Comprobando que origen y destino coinciden…")
             try:

@@ -97,7 +97,7 @@ const routes = [
     path: '/databases',
     name: 'Databases',
     component: Databases,
-    meta: { feature: 'mariadb', requiresAuth: true }
+    meta: { feature: 'databases', requiresAuth: true }
   },
   {
     path: '/db-tuner',

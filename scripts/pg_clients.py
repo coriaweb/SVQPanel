@@ -376,9 +376,43 @@ def status() -> Dict:
 # ─────────────────────────────────────────────────────────────────────────────
 # Bases y roles de clientes
 # ─────────────────────────────────────────────────────────────────────────────
+# Verificador SCRAM tal como lo guarda PostgreSQL (pg_authid.rolpassword). Pasado
+# como PASSWORD, PostgreSQL lo almacena tal cual: sirve para migrar un rol a
+# otro servidor conservando su contraseña SIN conocerla.
+_SCRAM_RE = re.compile(r"^SCRAM-SHA-256\$\d{1,7}:[A-Za-z0-9+/=]{1,200}\$[A-Za-z0-9+/=]{1,200}:[A-Za-z0-9+/=]{1,200}\Z")
+
+
+def is_scram_verifier(value: str) -> bool:
+    return bool(_SCRAM_RE.match(value or ""))
+
+
+def roles_info(names: List[str]) -> List[Dict]:
+    """[{name, password (verificador SCRAM o None), conn_limit, can_login}] de
+    los roles pedidos. Para el migrador entre servidores."""
+    out = []
+    for n in names:
+        ident(n, "usuario")
+        row = psql("SELECT coalesce(rolpassword, ''), rolconnlimit, rolcanlogin FROM pg_authid "
+                   f"WHERE rolname = {literal(n)};")
+        if not row:
+            continue
+        pw, limit, login = row.split("|")
+        out.append({"name": n, "password": pw if is_scram_verifier(pw) else None,
+                    "conn_limit": int(limit), "can_login": login == "t"})
+    return out
+
+
+def exists(kind: str, name: str) -> bool:
+    """¿Existe ya esa base («db») o ese rol («role») en la instancia?"""
+    q = ("SELECT 1 FROM pg_database WHERE datname = " if kind == "db"
+         else "SELECT 1 FROM pg_roles WHERE rolname = ") + literal(name) + ";"
+    return bool(psql(q))
+
+
 def create_database(db_name: str, db_user: str, password: str,
                     conn_limit: int = DEFAULT_CONN_LIMIT) -> None:
-    """Rol + base (dueño = el rol). Si algo falla, no deja restos."""
+    """Rol + base (dueño = el rol). Si algo falla, no deja restos.
+    `password` puede ser la contraseña o un verificador SCRAM (migración)."""
     d, u = ident(db_name, "nombre de base"), ident(db_user, "usuario")
     limit = max(1, min(int(conn_limit), MAX_CONNECTIONS - 10))
     if psql(f"SELECT 1 FROM pg_database WHERE datname = {literal(db_name)};"):
@@ -460,7 +494,8 @@ def _panel_owner(db_name: str) -> Optional[str]:
         return None
 
 
-def restore_from_argv(db_name: str, source_argv: List[str], timeout: int = 7200) -> None:
+def restore_from_argv(db_name: str, source_argv: List[str], timeout: int = 7200,
+                      source_env: Optional[Dict[str, str]] = None) -> None:
     """Sustituye el contenido de una base por el SQL que escribe `source_argv`
     (zstd -dc fichero, gzip -dc, cat…).
 
@@ -491,7 +526,9 @@ def restore_from_argv(db_name: str, source_argv: List[str], timeout: int = 7200)
     env = {**os.environ, **_ENV}
     error = None
     try:
-        src = subprocess.Popen(source_argv, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, cwd="/")
+        # source_env: variables extra SOLO para el origen (p. ej. SSHPASS del migrador).
+        src = subprocess.Popen(source_argv, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                               env={**env, **(source_env or {})}, cwd="/")
         load = subprocess.Popen(
             ["runuser", "-u", "postgres", "--", "psql", "-p", str(port()), "-U", owner, "-d", tmp_name,
              "-v", "ON_ERROR_STOP=1", "-qX", "-f", "-"],

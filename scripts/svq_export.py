@@ -41,6 +41,7 @@ NATURAL_KEYS = {
     "domains": "domain_name",
     "mail_domains": "domain_name",
     "client_databases": "db_name",
+    "client_pg_databases": "db_name",
     "dns_zones": "domain_name",
     "plans": "name",
     "web_templates": "slug",
@@ -59,6 +60,9 @@ EXPORT_PLAN = [
     ("client_databases", "user_id",        "users"),
     ("database_users",   "database_id",    "client_databases"),
     ("db_remote_hosts",  "database_id",    "client_databases"),
+    # PostgreSQL de clientes (instancia aparte): filas + IPs remotas autorizadas
+    ("client_pg_databases",    "user_id",     "users"),
+    ("client_pg_remote_hosts", "database_id", "client_pg_databases"),
     ("cron_jobs",        "user_id",        "users"),
     ("sftp_accounts",    "owner_id",       "users"),
     # dns_zones no tiene FK al usuario: se eligen por nombre (ver _zone_ids)
@@ -290,6 +294,29 @@ def export_mariadb(tables_out: Dict, warnings: list) -> Dict:
     return out
 
 
+def export_pgsql(tables_out: Dict, warnings: list) -> Dict:
+    """Roles PostgreSQL del cliente (con su verificador SCRAM, para conservar la
+    contraseña sin conocerla), tamaño de cada base y puerto de la instancia."""
+    rows = tables_out.get("client_pg_databases", [])
+    out = {"port": None, "roles": [], "databases": []}
+    if not rows:
+        return out
+    try:
+        from scripts import pg_clients
+        if not pg_clients.enabled():
+            warnings.append("Hay bases PostgreSQL registradas pero la instancia de clientes no "
+                            "está activa aquí: no se exportan.")
+            return out
+        out["port"] = pg_clients.port()
+        out["roles"] = pg_clients.roles_info(sorted({r["db_user"] for r in rows if r.get("db_user")}))
+        sizes = pg_clients.sizes()
+        out["databases"] = [{"name": r["db_name"], "bytes": sizes.get(r["db_name"], 0) * 1024 * 1024}
+                            for r in rows]
+    except Exception as e:      # el export de la BD del panel sigue valiendo
+        warnings.append(f"PostgreSQL de clientes: {e}")
+    return out
+
+
 def _read(path: str) -> Optional[str]:
     try:
         with open(path, encoding="utf-8") as f:
@@ -401,6 +428,7 @@ def export_account(db, username: str, with_sizes: bool = True) -> Dict:
         "home": home,
         **panel,
         "mariadb": export_mariadb(tables_out, warnings),
+        "pgsql": export_pgsql(tables_out, warnings),
         "dkim": export_dkim(tables_out, warnings),
         "ssl": export_ssl(tables_out),
         "shadow": export_shadow([username] + [s["username"] for s in tables_out.get("sftp_accounts", [])]),
@@ -420,6 +448,7 @@ def summary(data: Dict) -> Dict:
         "mail_domains": len(t.get("mail_domains", [])),
         "mailboxes": len(t.get("mailboxes", [])),
         "databases": [d["name"] for d in data.get("mariadb", {}).get("databases", [])],
+        "pg_databases": [d["db_name"] for d in t.get("client_pg_databases", [])],
         "dns_zones": len(t.get("dns_zones", [])),
         "crons": len(t.get("cron_jobs", [])),
         "sftp_accounts": len(t.get("sftp_accounts", [])),

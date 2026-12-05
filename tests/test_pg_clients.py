@@ -303,3 +303,101 @@ def test_cortafuegos_sin_leer_la_bd_no_toca_nada(monkeypatch):
     monkeypatch.setattr(pg, "remote_entries", lambda: None)
     changed, calls = _fw(monkeypatch, listing, None)
     assert not changed and calls == []
+
+
+# ── Migrador entre servidores ────────────────────────────────────────────────
+VERIFIER = "SCRAM-SHA-256$4096:c2FsdHNhbHRzYWx0$c3RvcmVka2V5c3RvcmVka2V5c3RvcmVk:c2VydmVya2V5c2VydmVya2V5c2VydmVy"
+
+
+def test_verificador_scram():
+    assert pg.is_scram_verifier(VERIFIER)
+    for bad in ("", "md5" + "a" * 32, "contraseña normal", VERIFIER + "\n", VERIFIER + "'; DROP ROLE x; --",
+                "SCRAM-SHA-256$4096:sal", None):
+        assert not pg.is_scram_verifier(bad)
+
+
+def test_crear_con_verificador_conserva_la_contrasena(monkeypatch):
+    """Migración: el rol se crea con el verificador tal cual, sin conocer la contraseña."""
+    fake = _Fake()
+    monkeypatch.setattr(pg, "psql", fake)
+    pg.create_database("marta_tienda", "marta_tienda", VERIFIER, conn_limit=15)
+    role = next(s for s in fake.sql if s.startswith("CREATE ROLE"))
+    assert f"PASSWORD '{VERIFIER}'" in role and "CONNECTION LIMIT 15" in role
+
+
+def test_roles_info(monkeypatch):
+    def fake(sql, dbname="postgres", timeout=120):
+        if "'marta_tienda'" in sql:
+            return VERIFIER + "|20|t"
+        if "'vieja_md5'" in sql:
+            return "md5" + "a" * 32 + "|-1|f"
+        return ""
+    monkeypatch.setattr(pg, "psql", fake)
+    info = pg.roles_info(["marta_tienda", "vieja_md5", "no_existe"])
+    assert info == [{"name": "marta_tienda", "password": VERIFIER, "conn_limit": 20, "can_login": True},
+                    {"name": "vieja_md5", "password": None, "conn_limit": -1, "can_login": False}]
+
+
+def test_export_incluye_las_tablas_pg():
+    from scripts import svq_export as X
+    plan = {(t, c, o) for t, c, o in X.EXPORT_PLAN}
+    assert ("client_pg_databases", "user_id", "users") in plan
+    assert ("client_pg_remote_hosts", "database_id", "client_pg_databases") in plan
+    assert X.NATURAL_KEYS["client_pg_databases"] == "db_name"
+    # Sin bases PG no se toca PostgreSQL (servidores sin el componente)
+    assert X.export_pgsql({"client_pg_databases": []}, []) == {"port": None, "roles": [], "databases": []}
+
+
+def test_copia_pg_en_streaming():
+    """El volcado sale del ORIGEN por SSH y entra por la restauración segura del destino."""
+    from scripts import svq_copy as C
+    seen = {}
+
+    def restore(name, argv, timeout=0, source_env=None):
+        seen.update(name=name, argv=argv, env=source_env)
+    r = C.Remote({"host": "origen.example", "password": "secreta"})
+    C.copy_pg_database(r, "marta_tienda", 5433, restore=restore)
+    assert seen["name"] == "marta_tienda"
+    assert seen["argv"][0] in ("sshpass", "ssh") and "-C" in seen["argv"]
+    cmd = seen["argv"][-1]
+    assert "runuser -u postgres -- pg_dump -p 5433 --no-owner --no-acl marta_tienda" in cmd
+    assert "secreta" not in " ".join(seen["argv"])          # la contraseña SSH va por entorno
+    assert seen["env"] and seen["env"].get("SSHPASS") == "secreta"
+    for bad in ("x; rm -rf /", "Marta", "a b", "$(id)"):
+        with pytest.raises(C.CopyError):
+            C.copy_pg_database(r, bad, 5433, restore=restore)
+
+    def falla(name, argv, timeout=0, source_env=None):
+        raise pg.PgError("no se han tocado")
+    with pytest.raises(C.CopyError, match="marta_tienda"):
+        C.copy_pg_database(r, "marta_tienda", 5433, restore=falla)
+
+
+class _Rep:
+    def __init__(self):
+        self.oks, self.fails = [], []
+
+    def ok(self, kind, name, note=""):
+        self.oks.append((kind, name, note))
+
+    def fail(self, kind, name, err):
+        self.fails.append((kind, name, str(err)))
+
+
+def test_run_copy_copia_las_pg(monkeypatch):
+    from scripts import svq_copy as C
+    monkeypatch.setattr(C, "copy_home", lambda *a, **k: {"files": 0})
+    monkeypatch.setattr(C, "fix_after_copy", lambda *a, **k: None)
+    done = []
+    rep = _Rep()
+    data = {"username": "marta", "pgsql": {"port": 5433},
+            "tables": {"domains": [], "mail_domains": [], "client_databases": [],
+                       "client_pg_databases": [{"db_name": "marta_tienda", "db_user": "marta_tienda"}]}}
+    C.run_copy({"host": "h"}, data, rep, do_verify=False,
+               pg_restore=lambda name, argv, timeout=0, source_env=None: done.append(name))
+    assert done == ["marta_tienda"] and ("copy-pg", "marta_tienda", "volcado completo") in rep.oks
+    # Sin el puerto del origen no se intenta a ciegas
+    rep2 = _Rep()
+    C.run_copy({"host": "h"}, dict(data, pgsql={}), rep2, do_verify=False,
+               pg_restore=lambda *a, **k: done.append("no"))
+    assert "no" not in done and rep2.fails and rep2.fails[0][0] == "copy-pg"

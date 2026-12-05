@@ -138,6 +138,30 @@ class Ops:
         from api.routes.databases import _run_mariadb
         return _run_mariadb(sql)
 
+    # PostgreSQL de clientes (instancia aparte; scripts/pg_clients.py)
+    def pg_enabled(self) -> bool:
+        from scripts import pg_clients
+        return pg_clients.enabled()
+
+    def pg_exists(self, kind: str, name: str) -> bool:
+        from scripts import pg_clients
+        try:
+            return pg_clients.exists(kind, name)
+        except Exception:
+            return False
+
+    def pg_create(self, db_name: str, db_user: str, password: str, conn_limit: int) -> None:
+        from scripts import pg_clients
+        pg_clients.create_database(db_name, db_user, password, conn_limit)
+
+    def pg_set_login(self, db_user: str, allowed: bool) -> None:
+        from scripts import pg_clients
+        pg_clients.set_login(db_user, allowed)
+
+    def pg_sync_remote(self) -> None:
+        from scripts import pg_clients
+        pg_clients.sync_remote()
+
     def mariadb_exists(self, kind: str, name: str) -> bool:
         from scripts.svq_export import _sql, _q
         q = (f"SELECT 1 FROM information_schema.schemata WHERE schema_name={_q(name)}"
@@ -383,6 +407,27 @@ def plan_import(data: Dict, db, ops: Ops = None) -> Dict:
         if ops.linux_user_exists(s["username"]):
             conflicts.append(f"Ya existe el usuario de sistema «{s['username']}» (subcuenta SFTP).")
 
+    # Bases PostgreSQL de clientes
+    pg_rows = _rows(data, "client_pg_databases")
+    if pg_rows:
+        from api.models.models_client_pg import ClientPgDatabase
+        for c in pg_rows:
+            if db.query(ClientPgDatabase).filter(ClientPgDatabase.db_name == c["db_name"]).first():
+                conflicts.append(f"La BD PostgreSQL «{c['db_name']}» ya existe en este panel.")
+        if not ops.pg_enabled():
+            warnings.append(f"La cuenta tiene {len(pg_rows)} base(s) PostgreSQL y aquí PostgreSQL para "
+                            "clientes no está activado: NO se migrarán. Actívalo antes "
+                            "(Bases de datos → PostgreSQL) si las necesitas.")
+        else:
+            for c in pg_rows:
+                if ops.pg_exists("db", c["db_name"]):
+                    conflicts.append(f"La BD «{c['db_name']}» ya existe en PostgreSQL de este servidor.")
+                if ops.pg_exists("role", c["db_user"]):
+                    conflicts.append(f"El usuario «{c['db_user']}» ya existe en PostgreSQL de este servidor.")
+            if any(not r.get("password") for r in (data.get("pgsql") or {}).get("roles", [])):
+                warnings.append("Alguna base PostgreSQL no trae su contraseña en un formato trasladable: "
+                                "llegará con una contraseña nueva que habrá que cambiar en el panel.")
+
     # PHP que falta → se usará otra (aviso, no bloquea)
     php_changes = {}
     installed = ops.installed_php()
@@ -414,6 +459,7 @@ def plan_import(data: Dict, db, ops: Ops = None) -> Dict:
     # Espacio
     need = (data.get("sizes") or {}).get("home_bytes") or 0
     need += sum(d.get("bytes", 0) for d in (data.get("mariadb") or {}).get("databases", []))
+    need += sum(d.get("bytes", 0) for d in (data.get("pgsql") or {}).get("databases", []))
     free = ops.free_bytes("/home")
     if need and free is not None and free < need * 1.1:
         warnings.append(f"Espacio: la cuenta ocupa ~{need // 2**30} GB y aquí quedan "
@@ -631,6 +677,48 @@ def apply_import(data: Dict, db, report=None, progress=None, ops: Ops = None) ->
             ops.mysql_remote_allow(ip)
         except Exception as e:
             report.fail("mysql-remote", ip, e)
+
+    # ── 3b. Bases PostgreSQL de clientes ──────────────────────────────────────
+    pg_rows = _rows(data, "client_pg_databases")
+    if pg_rows and not ops.pg_enabled():
+        for c in pg_rows:
+            report.fail("pg", c["db_name"], "PostgreSQL para clientes no está activado en este servidor")
+    elif pg_rows:
+        import secrets as _secrets
+        roles = {r["name"]: r for r in (data.get("pgsql") or {}).get("roles", [])}
+        for c in pg_rows:
+            name, role = c["db_name"], c["db_user"]
+            try:
+                info = roles.get(role) or {}
+                verifier = info.get("password")
+                # Sin verificador trasladable: contraseña aleatoria (y se avisa).
+                secret = verifier or _secrets.token_urlsafe(24)
+                ops.pg_create(name, role, secret, int(info.get("conn_limit") or 20))
+                if info.get("can_login") is False:
+                    ops.pg_set_login(role, False)
+                overrides = {"user_id": user.id}
+                if not verifier:
+                    overrides["db_password_enc"] = None
+                build_row(db, "client_pg_databases", c, fernets, overrides, unknown)
+                db.commit()
+                report.ok("pg", name, "creada con la misma contraseña (los datos llegan en la copia)"
+                          if verifier else "creada con contraseña NUEVA: cámbiala en el panel")
+            except Exception as e:
+                db.rollback()
+                report.fail("pg", name, e)
+        remote_rows = _rows(data, "client_pg_remote_hosts")
+        for r in remote_rows:
+            try:
+                build_row(db, "client_pg_remote_hosts", r, fernets, unknown=unknown)
+                db.commit()
+            except Exception as e:
+                db.rollback()
+                report.fail("pg-remote", str(r.get("ip")), e)
+        if remote_rows:
+            try:
+                ops.pg_sync_remote()        # pg_hba + cortafuegos para las IPs autorizadas
+            except Exception as e:
+                report.fail("pg-remote", "aplicar", e)
 
     # ── 4. Correo ─────────────────────────────────────────────────────────────
     dkim = {k["domain"]: k for k in data.get("dkim") or []}

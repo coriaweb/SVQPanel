@@ -308,6 +308,8 @@ def test_las_dependencias_reales_de_ops_existen():
         "scripts.custom_ssl": ["install"],
         "scripts.sftp_account_manager": ["create_account"],
         "scripts.php_ini_manager": ["write_pool"],
+        "scripts.pg_clients": ["enabled", "exists", "create_database", "set_login", "sync_remote",
+                               "restore_from_argv", "roles_info", "sizes", "port"],
     }
     missing = []
     for path, names in deps.items():
@@ -347,3 +349,80 @@ def test_fetch_export_por_ssh(monkeypatch):
     # Usuario con caracteres raros: ni se intenta
     with pytest.raises(I.SvqImportError):
         I.fetch_export(cfg, "marta; rm -rf /")
+
+
+# ── Bases PostgreSQL de clientes ─────────────────────────────────────────────
+PG_VERIFIER = "SCRAM-SHA-256$4096:c2FsdHNhbHRzYWx0$c3RvcmVka2V5c3RvcmVka2V5c3RvcmVk:c2VydmVya2V5c2VydmVya2V5c2VydmVy"
+
+
+class PgOps(FakeOps):
+    def __init__(self, pg=True, existing_pg=(), **kw):
+        super().__init__(**kw)
+        self.pg, self.existing_pg = pg, set(existing_pg)
+
+    def pg_enabled(self): return self.pg
+    def pg_exists(self, kind, name): return (kind, name) in self.existing_pg
+    def pg_create(self, n, u, pw, limit): self._log("pg_create", n, u, pw, limit)
+    def pg_set_login(self, u, allowed): self._log("pg_login", u, allowed)
+    def pg_sync_remote(self): self._log("pg_sync_remote")
+
+
+def _con_pg(exported, con_verificador=True):
+    exported["tables"]["client_pg_databases"] = [{
+        "user_id": {"$ref": "users", "key": "marta"}, "domain_id": None,
+        "db_name": "marta_app", "db_name_suffix": "app", "db_user": "marta_app", "db_user_suffix": "app",
+        "db_password_enc": None, "conn_limit": 15, "size_mb": 3, "is_suspended": False}]
+    exported["tables"]["client_pg_remote_hosts"] = [{
+        "database_id": {"$ref": "client_pg_databases", "key": "marta_app"}, "ip": "203.0.113.9"}]
+    exported["pgsql"] = {"port": 5433, "databases": [{"name": "marta_app", "bytes": 3 * 2**20}],
+                         "roles": [{"name": "marta_app", "password": PG_VERIFIER if con_verificador else None,
+                                    "conn_limit": 15, "can_login": True}]}
+    return exported
+
+
+def test_pg_se_migra_con_su_contrasena_y_sus_ips(exported, dest):
+    from api.models.models_client_pg import ClientPgDatabase, ClientPgRemoteHost
+    ops = PgOps()
+    plan = I.plan_import(_con_pg(exported), dest, ops)
+    assert plan["importable"] and plan["summary"]["pg_databases"] == ["marta_app"]
+    rep = I.apply_import(exported, dest, ops=ops)
+    assert rep["errors"] == [], rep["errors"]
+    # El rol se crea con el verificador: misma contraseña sin conocerla
+    assert ("pg_create", "marta_app", "marta_app", PG_VERIFIER, 15) in ops.calls
+    row = dest.query(ClientPgDatabase).filter_by(db_name="marta_app").one()
+    assert row.user_id == dest.query(__import__("api.models.models_user", fromlist=["User"]).User)\
+        .filter_by(username="marta").one().id
+    host = dest.query(ClientPgRemoteHost).one()
+    assert host.database_id == row.id and host.ip == "203.0.113.9"
+    assert ("pg_sync_remote",) in ops.calls            # pg_hba + cortafuegos en el destino
+
+
+def test_pg_sin_verificador_llega_con_contrasena_nueva(exported, dest):
+    ops = PgOps()
+    plan = I.plan_import(_con_pg(exported, con_verificador=False), dest, ops)
+    assert any("contraseña nueva" in w for w in plan["warnings"])
+    rep = I.apply_import(exported, dest, ops=ops)
+    assert rep["errors"] == [], rep["errors"]
+    created = next(c for c in ops.calls if c[0] == "pg_create")
+    assert created[3] != PG_VERIFIER and len(created[3]) >= 24      # aleatoria, no vacía
+
+
+def test_pg_sin_el_componente_no_bloquea_el_resto(exported, dest):
+    """Destino sin PostgreSQL de clientes: se avisa, la cuenta se migra y esas bases no."""
+    from api.models.models_client_pg import ClientPgDatabase
+    from api.models.models_domain import Domain
+    ops = PgOps(pg=False)
+    plan = I.plan_import(_con_pg(exported), dest, ops)
+    assert plan["importable"] and any("NO se migrarán" in w for w in plan["warnings"])
+    rep = I.apply_import(exported, dest, ops=ops)
+    assert not [c for c in ops.calls if c[0] == "pg_create"]
+    assert dest.query(ClientPgDatabase).count() == 0
+    assert dest.query(Domain).count() > 0                            # lo demás sí llegó
+    assert any("marta_app" in str(e) for e in rep["errors"])
+
+
+def test_pg_conflictos(exported, dest):
+    plan = I.plan_import(_con_pg(exported), dest,
+                         PgOps(existing_pg={("db", "marta_app"), ("role", "marta_app")}))
+    assert not plan["importable"]
+    assert sum("marta_app" in c for c in plan["conflicts"]) == 2

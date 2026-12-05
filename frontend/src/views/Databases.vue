@@ -24,8 +24,8 @@
     <!-- Advertencia si MariaDB no está habilitado -->
     <div v-if="isMariaDBDisabled" class="alert alert-warning" role="alert">
       <i class="bi bi-exclamation-triangle-fill me-2"></i>
-      <strong>MariaDB no está habilitado en este servidor.</strong>
-      Los clientes no pueden crear bases de datos hasta que el administrador lo configure.
+      <strong>MariaDB no está instalado en este servidor.</strong>
+      No se pueden crear bases MariaDB/MySQL. Las bases PostgreSQL, si están activadas, se gestionan más abajo.
     </div>
 
     <!-- Filtro por usuario (solo admin/reseller) -->
