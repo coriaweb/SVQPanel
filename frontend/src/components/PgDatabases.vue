@@ -26,7 +26,8 @@
         <span v-if="!info.running" class="pg-bad"><i class="bi bi-exclamation-triangle"></i> La instancia está parada</span>
       </div>
       <p class="pg-muted pg-hint">
-        Solo se puede conectar desde este servidor (tus webs y aplicaciones). En el <code>.env</code>:
+        Por defecto solo se puede conectar desde este servidor (tus webs y aplicaciones); para entrar desde tu
+        equipo con un programa como DBeaver o TablePlus, autoriza tu IP con el botón <i class="bi bi-globe2"></i>. En el <code>.env</code>:
         <code>DATABASE_URL=postgres://USUARIO:CONTRASEÑA@{{ info.host }}:{{ info.port }}/BASE</code>
       </p>
 
@@ -44,6 +45,7 @@
               <button class="pg-mini" title="Importar un volcado (sustituye el contenido)" :disabled="!!busy" @click="pickImport(r)">
                 <span v-if="busy === 'i' + r.id" class="spinner"></span><i v-else class="bi bi-upload"></i></button>
               <button class="pg-mini" title="Cambiar contraseña" :disabled="!!busy" @click="openPassword(r)"><i class="bi bi-key"></i></button>
+              <button class="pg-mini" title="Acceso remoto (IPs autorizadas)" :disabled="!!busy" @click="openRemote(r)"><i class="bi bi-globe2"></i></button>
               <button v-if="isAdminOrReseller" class="pg-mini" :title="r.is_suspended ? 'Reactivar' : 'Suspender'" :disabled="!!busy" @click="toggleSuspend(r)">
                 <i class="bi" :class="r.is_suspended ? 'bi-play-circle' : 'bi-pause-circle'"></i></button>
               <button class="pg-mini pg-mini--danger" title="Eliminar" :disabled="!!busy" @click="remove(r)"><i class="bi bi-trash"></i></button>
@@ -95,6 +97,34 @@
       <template #footer><BaseButton variant="primary" size="sm" @click="created = null">Ya los he guardado</BaseButton></template>
     </Modal>
 
+    <!-- Acceso remoto -->
+    <Modal :is-open="!!remoteRow" :title="'Acceso remoto a ' + (remoteRow ? remoteRow.db_name : '')" @close="remoteRow = null">
+      <p class="pg-muted" style="margin-top:0">
+        Autoriza las IPs desde las que quieres conectar con un programa de escritorio. Solo esas IPs llegan al puerto,
+        solo a esta base y con su usuario, y la conexión va siempre cifrada. No se admiten rangos ni «todas las IPs».
+      </p>
+      <div v-if="remote" class="pg-created">
+        <div><span>Servidor</span><code>{{ remote.connection.host || 'IP del servidor' }}</code></div>
+        <div><span>Puerto</span><code>{{ remote.connection.port }}</code></div>
+        <div><span>Base</span><code>{{ remote.connection.database }}</code></div>
+        <div><span>Usuario</span><code>{{ remote.connection.user }}</code></div>
+        <div><span>SSL</span><code>require</code></div>
+      </div>
+      <div class="pg-remote-add">
+        <input class="svq-input mono" v-model.trim="newIp" placeholder="203.0.113.25" @keyup.enter="addRemote" />
+        <BaseButton variant="primary" size="sm" icon="plus-lg" :loading="busy === 'radd'" :disabled="!newIp || !!busy" @click="addRemote">Autorizar IP</BaseButton>
+      </div>
+      <small class="pg-muted">La primera IP que se autoriza en el servidor (y la última que se quita) reinicia PostgreSQL de clientes: unos segundos de corte para las aplicaciones que lo usan.</small>
+      <ul v-if="remote && remote.hosts.length" class="pg-remote-list">
+        <li v-for="h in remote.hosts" :key="h.ip">
+          <span class="mono">{{ h.ip }}</span>
+          <button class="pg-mini pg-mini--danger" title="Revocar" :disabled="!!busy" @click="removeRemote(h.ip)"><i class="bi bi-x-lg"></i></button>
+        </li>
+      </ul>
+      <p v-else-if="remote" class="pg-muted">Ninguna IP autorizada: esta base solo es accesible desde el servidor.</p>
+      <template #footer><BaseButton variant="ghost" size="sm" @click="remoteRow = null">Cerrar</BaseButton></template>
+    </Modal>
+
     <!-- Contraseña -->
     <Modal :is-open="!!pwRow" :title="'Cambiar contraseña de ' + (pwRow ? pwRow.db_user : '')" @close="pwRow = null">
       <PasswordField v-model="newPassword" placeholder="Nueva contraseña" />
@@ -134,6 +164,9 @@ export default {
     const newPassword = ref('')
     const userTouched = ref(false)
     const fileInput = ref(null)
+    const remoteRow = ref(null)
+    const remote = ref(null)
+    const newIp = ref('')
     let importRow = null
     const form = ref({ user_id: null, db_name_suffix: '', db_user_suffix: '', db_password: '' })
 
@@ -215,6 +248,26 @@ export default {
       } catch (e) { fail(e) } finally { busy.value = '' }
     }
 
+    const loadRemote = async () => {
+      try { remote.value = (await api.get(`/api/pg-databases/${remoteRow.value.id}/remote-hosts`)).data }
+      catch (e) { fail(e) }
+    }
+    const openRemote = (r) => { remoteRow.value = r; remote.value = null; newIp.value = ''; loadRemote() }
+    const addRemote = async () => {
+      if (!newIp.value) return
+      busy.value = 'radd'
+      try {
+        const r = await api.post(`/api/pg-databases/${remoteRow.value.id}/remote-hosts`, { ip: newIp.value })
+        ok(r.message || 'IP autorizada'); newIp.value = ''; await loadRemote()
+      } catch (e) { fail(e) } finally { busy.value = '' }
+    }
+    const removeRemote = async (ip) => {
+      if (!confirm(`¿Revocar el acceso remoto de ${ip}?`)) return
+      busy.value = 'rdel'
+      try { await api.delete(`/api/pg-databases/${remoteRow.value.id}/remote-hosts/${ip}`); ok('IP revocada'); await loadRemote() }
+      catch (e) { fail(e) } finally { busy.value = '' }
+    }
+
     const pickImport = (r) => { importRow = r; fileInput.value.value = ''; fileInput.value.click() }
     const doImport = async (ev) => {
       const f = ev.target.files && ev.target.files[0]
@@ -235,7 +288,7 @@ export default {
     }
 
     onMounted(load)
-    return { info, rows, fileInput, pickImport, doImport, busy, showCreate, created, pwRow, newPassword, userTouched, form, prefix,
+    return { info, rows, fileInput, pickImport, doImport, remoteRow, remote, newIp, openRemote, addRemote, removeRemote, busy, showCreate, created, pwRow, newPassword, userTouched, form, prefix,
              install, openCreate, syncUser, create, openPassword, savePassword, toggleSuspend, remove, exportDb }
   },
 }
@@ -267,5 +320,9 @@ code { background: var(--surface-inset); padding: .05rem .3rem; border-radius: 4
 .pg-created > div { display: flex; gap: .75rem; padding: .35rem 0; border-bottom: 1px solid var(--border); font-size: .86rem; align-items: baseline; }
 .pg-created > div > span { width: 7.5rem; color: var(--text-muted); flex-shrink: 0; }
 .pg-url { word-break: break-all; }
+.pg-remote-add { display: flex; gap: .5rem; margin: .9rem 0 .4rem; }
+.pg-remote-add .svq-input { flex: 1; }
+.pg-remote-list { list-style: none; padding: 0; margin: .75rem 0 0; }
+.pg-remote-list li { display: flex; justify-content: space-between; align-items: center; padding: .35rem 0; border-bottom: 1px solid var(--border); }
 .mono { font-family: var(--font-mono, monospace); }
 </style>

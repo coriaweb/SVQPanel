@@ -95,6 +95,12 @@ def _loop():
                     _db.close()
             except Exception:
                 logger.exception("Error en la vigilancia del cortafuegos de aplicaciones")
+            try:   # reglas del acceso remoto a PostgreSQL de clientes
+                from scripts import pg_clients
+                if pg_clients.sync_firewall():
+                    logger.warning("Cortafuegos de PostgreSQL remoto repuesto")
+            except Exception:
+                logger.exception("Error en la vigilancia del cortafuegos de PostgreSQL remoto")
         time.sleep(INTERVAL_SECONDS)
 
 

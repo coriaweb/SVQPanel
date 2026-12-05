@@ -9,7 +9,7 @@ sitios, y un olvido sería un mysqldump sobre una base que no existe.
 """
 from datetime import datetime
 
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, UniqueConstraint
 
 from api.models.database import Base
 
@@ -37,3 +37,20 @@ class ClientPgDatabase(Base):
 
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class ClientPgRemoteHost(Base):
+    """IP autorizada a conectar desde fuera a una base PostgreSQL de cliente.
+
+    Cada fila es una línea `hostssl base rol ip/32` en el pg_hba de la instancia
+    de clientes y una regla en el cortafuegos. Fuente de verdad: ambas cosas se
+    regeneran desde esta tabla (pg_clients.sync_remote). Nunca rangos ni
+    «todas las IPs» (lo valida la API)."""
+    __tablename__ = "client_pg_remote_hosts"
+    __table_args__ = (UniqueConstraint("database_id", "ip", name="uq_pg_remote_db_ip"),)
+
+    id          = Column(Integer, primary_key=True, index=True)
+    database_id = Column(Integer, ForeignKey("client_pg_databases.id", ondelete="CASCADE"),
+                         nullable=False, index=True)
+    ip          = Column(String(45), nullable=False)
+    created_at  = Column(DateTime, default=datetime.utcnow)

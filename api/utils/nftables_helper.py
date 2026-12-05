@@ -355,6 +355,14 @@ def reload_nftables() -> Tuple[bool, str]:
         if result.returncode != 0:
             return False, result.stderr.strip() or "nft -f falló sin stderr"
         _load_missing_includes()
+        # La recarga borra las reglas que el panel mantiene en vivo para el
+        # acceso remoto a PostgreSQL de clientes: reponerlas ya, sin esperar a
+        # la vigilancia periódica.
+        try:
+            from scripts import pg_clients
+            pg_clients.sync_firewall()
+        except Exception:
+            pass
         return True, "reloaded"
     except FileNotFoundError:
         return False, "nft no encontrado en /usr/sbin/nft (¿está instalado nftables?)"

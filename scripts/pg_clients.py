@@ -157,9 +157,12 @@ svqpanel      postgres              all
 """
 
 
-def _conf(p: int) -> str:
+def _conf(p: int, public: bool = False) -> str:
+    # Solo se escucha fuera de localhost si algún cliente tiene una IP remota
+    # autorizada; quién entra lo deciden pg_hba (por base, rol e IP) y el cortafuegos.
+    listen = "*" if public else "localhost"
     return f"""# Generado por SVQPanel (scripts/pg_clients.py) — instancia de CLIENTES.
-listen_addresses = 'localhost'
+listen_addresses = '{listen}'
 port = {p}
 max_connections = {MAX_CONNECTIONS}
 password_encryption = 'scram-sha-256'
@@ -182,6 +185,46 @@ def psql(sql: str, dbname: str = "postgres", timeout: int = 120) -> str:
     return out
 
 
+def remote_entries() -> Optional[List[tuple]]:
+    """[(base, rol, ip)] autorizados a conectar desde fuera, leídos de la BD del
+    panel. None si no se pudo leer (entonces NO se toca la configuración: mejor
+    dejarla como está que cerrar o abrir accesos por un fallo de lectura)."""
+    import ipaddress
+    try:
+        from api.models.database import SessionLocal
+        from api.models.models_client_pg import ClientPgDatabase, ClientPgRemoteHost
+        db = SessionLocal()
+        try:
+            rows = (db.query(ClientPgDatabase.db_name, ClientPgDatabase.db_user, ClientPgRemoteHost.ip)
+                      .join(ClientPgRemoteHost, ClientPgRemoteHost.database_id == ClientPgDatabase.id).all())
+        finally:
+            db.close()
+    except Exception:  # noqa: BLE001
+        logger.exception("No se pudieron leer las IPs remotas de PostgreSQL")
+        return None
+    out = []
+    for name, user, ip in rows:
+        try:
+            addr = ipaddress.ip_address(ip)
+            ident(name)
+            ident(user)
+        except (ValueError, PgError):
+            continue
+        if addr.version == 4 and not (addr.is_unspecified or addr.is_loopback):
+            out.append((name, user, str(addr)))
+    return sorted(set(out))
+
+
+def hba_content(entries: List[tuple]) -> str:
+    """pg_hba completo: la base fija + una línea por (base, rol, IP) remota.
+    hostssl: desde fuera SIEMPRE cifrado; cada IP solo entra en SU base con SU rol."""
+    if not entries:
+        return HBA
+    lines = ["", "# Acceso remoto autorizado desde el panel (una línea por base, usuario e IP)."]
+    lines += [f"hostssl {name}   {user}   {ip}/32   scram-sha-256" for name, user, ip in entries]
+    return HBA + "\n".join(lines) + "\n"
+
+
 def ensure_config() -> Dict[str, bool]:
     """Deja conf.d, pg_hba.conf y pg_ident.conf como los quiere el panel.
     Devuelve qué cambió: {"conf": bool, "auth": bool}. No reinicia nada."""
@@ -190,9 +233,12 @@ def ensure_config() -> Dict[str, bool]:
         raise PgError("PostgreSQL para clientes no está activado en este servidor")
     os.makedirs(os.path.join(d, "conf.d"), exist_ok=True)
     changed = {"conf": False, "auth": False}
-    for kind, path, content in (("conf", os.path.join(d, "conf.d", "00-svqpanel.conf"), _conf(port())),
-                                ("auth", os.path.join(d, "pg_hba.conf"), HBA),
-                                ("auth", os.path.join(d, "pg_ident.conf"), IDENT)):
+    entries = remote_entries()
+    files = [("auth", os.path.join(d, "pg_ident.conf"), IDENT)]
+    if entries is not None:
+        files += [("conf", os.path.join(d, "conf.d", "00-svqpanel.conf"), _conf(port(), public=bool(entries))),
+                  ("auth", os.path.join(d, "pg_hba.conf"), hba_content(entries))]
+    for kind, path, content in files:
         try:
             same = open(path, encoding="utf-8").read() == content
         except OSError:
@@ -217,6 +263,65 @@ def ensure_auth() -> None:
         if rc != 0:
             raise PgError(f"No se pudo recargar la instancia: {err[-200:]}")
         time.sleep(1)
+
+
+# ── Cortafuegos del acceso remoto ───────────────────────────────────────────
+# La regla que abre el puerto a cada IP autorizada la mantiene el panel EN VIVO
+# en la tabla del cortafuegos (inet svqpanel), marcada con un comentario. No se
+# escribe en ningún fichero del cortafuegos: una recarga o un reinicio la borra
+# y el panel la repone (al arrancar, tras cada recarga y en la vigilancia
+# periódica). Si falta, el acceso remoto queda CERRADO, nunca abierto; y aunque
+# el puerto estuviera abierto, pg_hba sigue sin dejar entrar a otra IP.
+FW_COMMENT = "svq-pgsql-remote"
+_NFT = "/usr/sbin/nft"
+
+
+def sync_firewall(entries: Optional[List[tuple]] = None) -> bool:
+    """Deja en el cortafuegos exactamente una regla por IP autorizada. True si
+    cambió algo. Sin la tabla del panel (servidor sin cortafuegos), no hace nada."""
+    if not enabled() or not os.path.exists(_NFT):
+        return False
+    if entries is None:
+        entries = remote_entries()
+    if entries is None:
+        return False
+    rc, out, _ = _run([_NFT, "-a", "list", "chain", "inet", "svqpanel", "input"], timeout=20)
+    if rc != 0:
+        return False
+    p = port()
+    want = {ip for _, _, ip in entries}
+    have: Dict[str, List[str]] = {}
+    stale: List[str] = []
+    for line in out.splitlines():
+        if FW_COMMENT not in line:
+            continue
+        m_ip = re.search(r"ip saddr (\d+\.\d+\.\d+\.\d+)\b", line)
+        m_h = re.search(r"# handle (\d+)", line)
+        if not m_h:
+            continue
+        ok = bool(m_ip) and m_ip.group(1) in want and f"tcp dport {p} " in line + " "
+        if ok and m_ip.group(1) not in have:
+            have[m_ip.group(1)] = [m_h.group(1)]
+        else:
+            stale.append(m_h.group(1))       # IP revocada, puerto viejo o regla repetida
+    changed = False
+    for h in stale:
+        _run([_NFT, "delete", "rule", "inet", "svqpanel", "input", "handle", h], timeout=20)
+        changed = True
+    for ip in sorted(want - set(have)):
+        rc, _, err = _run([_NFT, "insert", "rule", "inet", "svqpanel", "input", "ip", "saddr", ip,
+                           "tcp", "dport", str(p), "accept", "comment", f'"{FW_COMMENT}"'], timeout=20)
+        if rc != 0:
+            raise PgError(f"No se pudo abrir el cortafuegos a {ip}: {err[-200:]}")
+        changed = True
+    return changed
+
+
+def sync_remote() -> None:
+    """Aplica el acceso remoto tal como está en la BD del panel: pg_hba +
+    escucha (con recarga o reinicio si hace falta) y cortafuegos."""
+    ensure_auth()
+    sync_firewall()
 
 
 def install() -> Dict:

@@ -77,11 +77,21 @@ def purge_user_system(db: Session, user) -> List[str]:
         from scripts import pg_clients
         pg_dbs = db.query(ClientPgDatabase).filter(ClientPgDatabase.user_id == user.id).all()
         if pg_dbs and pg_clients.enabled():
+            from api.models.models_client_pg import ClientPgRemoteHost
+            had_remote = False
             for pdb in pg_dbs:
                 try:
                     pg_clients.drop_database(pdb.db_name, pdb.db_user)
                 except Exception as e:
                     warnings.append(f"pg_drop[{pdb.db_name}]: {e}")
+                had_remote |= db.query(ClientPgRemoteHost).filter(
+                    ClientPgRemoteHost.database_id == pdb.id).delete() > 0
+            if had_remote:
+                db.commit()
+                try:
+                    pg_clients.sync_remote()      # cerrar pg_hba y cortafuegos
+                except Exception as e:
+                    warnings.append(f"pg_remote: {e}")
     except Exception as e:
         warnings.append(f"pg: {e}")
 

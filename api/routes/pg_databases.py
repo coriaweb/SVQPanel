@@ -8,6 +8,9 @@ Bases de datos PostgreSQL de clientes (instancia aparte: scripts/pg_clients.py).
   PUT    /api/pg-databases/{id}/password   → cambiar la contraseña
   GET    /api/pg-databases/{id}/export     → volcado .sql.gz (streaming)
   POST   /api/pg-databases/{id}/import     → sustituir el contenido por un volcado subido
+  GET    /api/pg-databases/{id}/remote-hosts        → IPs autorizadas + datos de conexión
+  POST   /api/pg-databases/{id}/remote-hosts        → autorizar una IP
+  DELETE /api/pg-databases/{id}/remote-hosts/{ip}   → revocarla
   POST   /api/pg-databases/{id}/suspend    → cortar el acceso (admin/reseller)
   POST   /api/pg-databases/{id}/unsuspend
   DELETE /api/pg-databases/{id}            → borrar base y usuario
@@ -28,7 +31,7 @@ from sqlalchemy.orm import Session
 
 from api.dependencies import get_current_user
 from api.models.database import get_db
-from api.models.models_client_pg import ClientPgDatabase
+from api.models.models_client_pg import ClientPgDatabase, ClientPgRemoteHost
 from api.models.models_domain import Domain
 from api.models.models_user import User
 
@@ -360,12 +363,106 @@ def pg_delete(db_id: int, request: Request, db: Session = Depends(get_db),
     _require_enabled()
     r = _get_managed(db_id, db, current_user)
     name = r.db_name
+    had_remote = db.query(ClientPgRemoteHost).filter(ClientPgRemoteHost.database_id == r.id).count() > 0
     try:
         pg_clients.drop_database(r.db_name, r.db_user)
     except pg_clients.PgError as e:
         raise HTTPException(status_code=500, detail=f"No se pudo borrar en PostgreSQL: {e}")
+    db.query(ClientPgRemoteHost).filter(ClientPgRemoteHost.database_id == r.id).delete()
     db.delete(r)
     db.commit()
+    if had_remote:      # cerrar su acceso remoto (pg_hba + cortafuegos)
+        try:
+            pg_clients.sync_remote()
+        except pg_clients.PgError as e:
+            logger.warning(f"Acceso remoto tras borrar {name}: {e}")
     log_audit(db, user=current_user, category="pgsql", action="delete", target=name,
               request=request, success=True)
     return {"status": "success", "message": f"Base de datos {name} eliminada."}
+
+
+# ── Acceso remoto (lista de IPs por base) ────────────────────────────────────
+class PgRemoteHostIn(BaseModel):
+    ip: str = Field(..., max_length=45)
+
+
+def _public_ip(db: Session) -> Optional[str]:
+    try:
+        from api.routes.dns import _get_server_ipv4
+        return _get_server_ipv4(db)
+    except Exception:
+        return None
+
+
+@router.get("/pg-databases/{db_id}/remote-hosts")
+def pg_remote_list(db_id: int, db: Session = Depends(get_db),
+                   current_user: User = Depends(get_current_user)):
+    from scripts import pg_clients
+    _require_enabled()
+    r = _get_managed(db_id, db, current_user)
+    hosts = (db.query(ClientPgRemoteHost).filter(ClientPgRemoteHost.database_id == r.id)
+               .order_by(ClientPgRemoteHost.ip).all())
+    return {"status": "success", "data": {
+        "hosts": [{"ip": h.ip, "created_at": h.created_at.isoformat() if h.created_at else None} for h in hosts],
+        "connection": {"host": _public_ip(db), "port": pg_clients.port(), "database": r.db_name,
+                       "user": r.db_user, "sslmode": "require"},
+    }}
+
+
+@router.post("/pg-databases/{db_id}/remote-hosts")
+def pg_remote_add(db_id: int, payload: PgRemoteHostIn, request: Request, db: Session = Depends(get_db),
+                  current_user: User = Depends(get_current_user)):
+    """Autoriza una IP concreta a conectar desde fuera a ESTA base con SU
+    usuario, siempre cifrado. Doble capa: pg_hba (base + rol + IP) y cortafuegos.
+    Si algo falla al aplicarlo, se deshace."""
+    from scripts import pg_clients
+    from api.routes.databases import _validate_remote_ip
+    from api.utils.security_audit import log_audit
+    _require_enabled()
+    r = _get_managed(db_id, db, current_user)
+    ip = _validate_remote_ip(payload.ip)       # una IPv4 concreta: ni rangos ni «todas»
+    if db.query(ClientPgRemoteHost).filter(ClientPgRemoteHost.database_id == r.id,
+                                           ClientPgRemoteHost.ip == ip).first():
+        raise HTTPException(status_code=409, detail="Esa IP ya está autorizada.")
+    if db.query(ClientPgRemoteHost).filter(ClientPgRemoteHost.database_id == r.id).count() >= 10:
+        raise HTTPException(status_code=400, detail="Máximo 10 IPs por base de datos.")
+    row = ClientPgRemoteHost(database_id=r.id, ip=ip)
+    db.add(row)
+    db.commit()
+    try:
+        pg_clients.sync_remote()
+    except Exception as e:
+        db.delete(row)
+        db.commit()
+        try:
+            pg_clients.sync_remote()
+        except Exception:
+            pass
+        log_audit(db, user=current_user, category="pgsql", action="remote-add", target=f"{r.db_name} {ip}",
+                  request=request, success=False, error=str(e)[:500])
+        raise HTTPException(status_code=500, detail=f"No se pudo activar el acceso remoto: {e}")
+    log_audit(db, user=current_user, category="pgsql", action="remote-add", target=f"{r.db_name} {ip}",
+              request=request, success=True)
+    return {"status": "success", "message": f"IP {ip} autorizada para {r.db_name}."}
+
+
+@router.delete("/pg-databases/{db_id}/remote-hosts/{ip}")
+def pg_remote_remove(db_id: int, ip: str, request: Request, db: Session = Depends(get_db),
+                     current_user: User = Depends(get_current_user)):
+    from scripts import pg_clients
+    from api.utils.security_audit import log_audit
+    _require_enabled()
+    r = _get_managed(db_id, db, current_user)
+    row = db.query(ClientPgRemoteHost).filter(ClientPgRemoteHost.database_id == r.id,
+                                              ClientPgRemoteHost.ip == ip).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Esa IP no estaba autorizada.")
+    db.delete(row)
+    db.commit()
+    try:
+        pg_clients.sync_remote()
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"IP quitada del panel, pero falló al aplicarlo: {e}")
+    log_audit(db, user=current_user, category="pgsql", action="remote-remove", target=f"{r.db_name} {ip}",
+              request=request, success=True)
+    return {"status": "success", "message": f"IP {ip} revocada."}

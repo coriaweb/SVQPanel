@@ -386,6 +386,13 @@ def start_reconcile_thread() -> None:
                 r = app_manager.reconcile(db)
                 if r["synced"] or r["orphans"]:
                     logger.info(f"Aplicaciones reconciliadas: {r}")
+                # Acceso remoto a PostgreSQL de clientes: reponer sus reglas del
+                # cortafuegos (no se guardan en ningún fichero; ver pg_clients).
+                from scripts import pg_clients
+                try:
+                    pg_clients.sync_firewall()
+                except Exception as e:  # noqa: BLE001
+                    logger.warning(f"Cortafuegos de PostgreSQL remoto: {e}")
             finally:
                 db.close()
         except Exception as e:  # noqa: BLE001
