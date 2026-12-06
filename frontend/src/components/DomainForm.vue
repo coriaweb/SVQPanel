@@ -89,7 +89,28 @@
       </div>
     </div>
 
-    <div class="mb-3" v-if="isWebDomain && !isEditing">
+    <!-- Tipo de web: PHP (lo normal) o aplicación con proceso propio. Solo al
+         crear, y solo si el usuario puede usar aplicaciones (admin, o clientes
+         con la función activada en Ajustes; el plan lo comprueba el servidor). -->
+    <div class="mb-3" v-if="isWebDomain && !isEditing && canUseApps">
+      <label class="form-label">Tipo de web</label>
+      <div class="df-kind">
+        <label class="df-kind__opt" :class="{ 'df-kind__opt--on': form.site_kind === 'php' }">
+          <input type="radio" value="php" v-model="form.site_kind" />
+          <span><strong>Web PHP</strong><small>WordPress, Laravel, PrestaShop… Lo habitual.</small></span>
+        </label>
+        <label class="df-kind__opt" :class="{ 'df-kind__opt--on': form.site_kind === 'app' }">
+          <input type="radio" value="app" v-model="form.site_kind" />
+          <span><strong>Aplicación</strong><small>Programa propio (Rust, Go, Node.js…) siempre en marcha.</small></span>
+        </label>
+      </div>
+      <div v-if="form.site_kind === 'app'" class="form-text">
+        Se crea el dominio y pasas directamente a la pestaña <strong>Aplicación</strong> para indicar la carpeta y el
+        comando de arranque. Sube antes tus archivos (SFTP, gestor de archivos o Git).
+      </div>
+    </div>
+
+    <div class="mb-3" v-if="isWebDomain && !isEditing && form.site_kind !== 'app'">
       <label class="form-label">Versión PHP</label>
       <select v-model="form.php_version" class="form-select" :required="isWebDomain">
         <option value="">Selecciona versión</option>
@@ -277,6 +298,7 @@
 
 <script>
 import { ref, computed, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
 import { useMainStore } from '../stores/useMainStore'
 import api from '../services/api'
 
@@ -292,6 +314,7 @@ export default {
   emits: ['submit', 'cancel'],
   setup(props, { emit }) {
     const store = useMainStore()
+    const router = useRouter()
     const loading   = ref(false)
     const isEditing = ref(!!props.domain)
     const users     = ref([])
@@ -310,6 +333,8 @@ export default {
       isEditing.value ? !!props.domain?.mail_dns_only : !!form.value.mail_dns_only
     )
     const isWebDomain = computed(() => !isMailDnsOnly.value)
+    // ¿Puede este usuario crear dominios de tipo Aplicación?
+    const canUseApps = computed(() => !!store.currentUser?.is_admin || store.features?.apps === true)
 
     // Versiones disponibles: usa las del padre si las pasa, si no carga propias
     const availablePhpVersions = computed(() =>
@@ -325,6 +350,8 @@ export default {
       mail_enabled: false,
       // Solo correo/DNS: el dominio no se aloja aquí (web en otro servidor).
       mail_dns_only: false,
+      // 'php' (web normal) | 'app' (proceso propio: se configura tras crear)
+      site_kind: 'php',
       // Subdominio (solo creación)
       is_subdomain: false,
       sub_label:    '',
@@ -462,6 +489,10 @@ export default {
             dnsEnabled = true   // el subdominio necesita su A en la zona padre
           }
           const mailDnsOnly = form.value.mail_dns_only && !form.value.is_subdomain
+          const asApp = !mailDnsOnly && form.value.site_kind === 'app' && canUseApps.value
+          // Una aplicación no usa PHP, pero el dominio nace con su pool igualmente
+          // (permite volver a web PHP): se le pone la primera versión disponible.
+          if (asApp && !form.value.php_version) form.value.php_version = availablePhpVersions.value[0] || '8.2'
           const created = await api.createDomain({
             domain_name:  domainName,
             user_id:      userId,
@@ -475,6 +506,12 @@ export default {
             ipv4:         form.value.ipv4 || null,
             ipv6:         form.value.ipv6 || null,
           })
+          if (asApp && created?.id) {
+            store.showNotification('Dominio creado. Ahora configura la aplicación.', 'success')
+            emit('submit')
+            router.push({ path: `/domains/${created.id}`, query: { tab: 'application' } })
+            return
+          }
           // Aplicar plantilla tras crear el dominio (no aplica a solo-correo/DNS)
           if (!mailDnsOnly && form.value.selected_template_id && created?.id) {
             try {
@@ -514,7 +551,7 @@ export default {
     return {
       hasMail: computed(() => store.hasFeature('mail')),
       form, loading, isEditing, users,
-      isAdminOrReseller, isWebDomain, isMailDnsOnly, availablePhpVersions, deprecatedPhp,
+      isAdminOrReseller, isWebDomain, canUseApps, isMailDnsOnly, availablePhpVersions, deprecatedPhp,
       templates, templateCategories, templatesByCategory,
       selectedTemplate, parsedPhpOverrides,
       serverIps, ipv6Enabled, ipv6Suggestions, ipv6Loading, _uid,
@@ -524,3 +561,11 @@ export default {
   }
 }
 </script>
+
+<style scoped>
+.df-kind { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+.df-kind__opt { display: flex; gap: .5rem; align-items: flex-start; padding: .6rem .75rem; border: 1px solid var(--border); border-radius: var(--radius-md); cursor: pointer; margin: 0; }
+.df-kind__opt--on { border-color: var(--color-primary); background: color-mix(in srgb, var(--color-primary) 8%, transparent); }
+.df-kind__opt input { margin-top: .25rem; }
+.df-kind__opt small { display: block; color: var(--text-muted); font-size: .78rem; line-height: 1.35; }
+</style>

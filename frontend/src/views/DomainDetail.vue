@@ -1510,7 +1510,8 @@ export default {
     const domainId = computed(() => parseInt(route.params.id))
     const domain = ref(null)
     const loading = ref(true)
-    const tab = ref('overview')
+    // ?tab=… abre directamente esa pestaña (p. ej. al crear un dominio de tipo Aplicación)
+    const tab = ref(typeof route.query.tab === 'string' && route.query.tab ? route.query.tab : 'overview')
     const phpVersions = ref([])
     const deprecatedPhp = ref([])   // versiones PHP EOL (sin soporte oficial)
 
