@@ -54,9 +54,13 @@ def _owner(dom: Domain, db: Session) -> User:
 
 
 def _webhook_url(dom: Domain) -> str:
+    """RUTA del webhook dentro del panel; la URL completa la compone la interfaz
+    con la dirección desde la que se está usando el panel (window.location.origin).
+    Antes se devolvía https://{dominio}/git/webhook/…, que no llega al panel: el
+    vhost del dominio se la pasa a la propia web y responde 404."""
     if not dom.git_webhook_token:
         return ""
-    return f"https://{dom.domain_name}/git/webhook/{dom.git_webhook_token}"
+    return f"/api/git/webhook/{dom.git_webhook_token}"
 
 
 def _record_deployment(db: Session, dom: Domain, result: dict, trigger: str,
@@ -86,12 +90,14 @@ class GitSetupRequest(BaseModel):
     provider: str = "github"
     build_commands: str = ""
     keep_releases: int = 5
+    shared_paths: str = ""        # carpetas persistentes, una por línea
 
 
 class GitUpdateRequest(BaseModel):
     branch: Optional[str] = None
     build_commands: Optional[str] = None
     keep_releases: Optional[int] = None
+    shared_paths: Optional[str] = None
 
 
 class GitRollbackRequest(BaseModel):
@@ -119,6 +125,7 @@ def _status_payload(dom: Domain, db: Session) -> dict:
         "branch": dom.git_branch,
         "provider": dom.git_provider,
         "build_commands": dom.git_build_commands or "",
+        "shared_paths": dom.git_shared_paths or "",
         "keep_releases": dom.git_keep_releases,
         "deploy_key_pub": dom.git_deploy_key_pub or disk.get("deploy_key_pub", ""),
         "webhook_url": _webhook_url(dom),
@@ -174,7 +181,8 @@ async def git_setup(domain_id: int, data: GitSetupRequest,
     mgr = GitManager()
     try:
         result = mgr.setup(owner.username, dom.domain_name, repo_url, branch,
-                           build_commands=data.build_commands or "", keep=keep)
+                           build_commands=data.build_commands or "", keep=keep,
+                           shared_paths=data.shared_paths or "")
     except GitError as e:
         # Error de usuario (repo inválido, dir no vacío, build falló)
         raise HTTPException(status_code=422, detail=str(e))
@@ -187,6 +195,7 @@ async def git_setup(domain_id: int, data: GitSetupRequest,
     dom.git_branch = branch
     dom.git_provider = (data.provider or "github")[:20]
     dom.git_build_commands = data.build_commands or ""
+    dom.git_shared_paths = data.shared_paths or ""
     dom.git_keep_releases = keep
     dom.git_webhook_token = token
     db.commit()
@@ -209,6 +218,12 @@ async def git_update(domain_id: int, data: GitUpdateRequest,
             raise HTTPException(status_code=422, detail=str(e))
     if data.build_commands is not None:
         dom.git_build_commands = data.build_commands
+    if data.shared_paths is not None:
+        from scripts.git_manager import parse_shared_paths
+        try:
+            dom.git_shared_paths = "\n".join(parse_shared_paths(data.shared_paths))
+        except GitError as e:
+            raise HTTPException(status_code=422, detail=str(e))
     if data.keep_releases is not None:
         dom.git_keep_releases = max(1, min(int(data.keep_releases), 30))
     db.commit()
@@ -227,6 +242,7 @@ async def git_deploy(domain_id: int, current_user: User = Depends(require_auth),
             owner.username, dom.domain_name, branch=dom.git_branch or "main",
             build_commands=dom.git_build_commands or "",
             keep=dom.git_keep_releases or 5, trigger="manual",
+            shared_paths=dom.git_shared_paths or "",
         )
     except GitError as e:
         # Registrar el fallo para que se vea en el historial

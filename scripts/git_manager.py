@@ -69,6 +69,61 @@ def sanitize_ref(ref: str, default: str = "main") -> str:
     return ref
 
 
+# ── Carpetas persistentes ────────────────────────────────────────────────────
+# Cada despliegue es una carpeta NUEVA con lo que hay en el repositorio. Lo que
+# la web escribe en producción (storage/ de Laravel con sus subidas y sesiones,
+# una base SQLite, las imágenes que suben los usuarios…) se perdería en cada
+# despliegue. Las «carpetas persistentes» viven en git/shared/ y se enlazan en
+# cada release, igual que el .env (linked_dirs de Capistrano).
+MAX_SHARED_PATHS = 10
+_SHARED_RE = re.compile(r"^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*\Z")
+
+
+def parse_shared_paths(text: str) -> list:
+    """Lista validada de rutas relativas a la raíz del repositorio (una por
+    línea). Lanza GitError si alguna no es admisible."""
+    out = []
+    for raw in (text or "").splitlines():
+        p = raw.strip().strip("/")
+        if not p:
+            continue
+        if len(p) > 200 or not _SHARED_RE.match(p) or any(c in (".", "..") for c in p.split("/")):
+            raise GitError(f"Carpeta persistente no válida: «{raw.strip()}» "
+                           "(ruta relativa, con letras, números, . _ - y /)")
+        if p == ".env" or p.split("/")[0] == ".git":
+            raise GitError(f"«{p}» no puede ser una carpeta persistente "
+                           "(el .env ya se conserva solo).")
+        if p not in out:
+            out.append(p)
+    if len(out) > MAX_SHARED_PATHS:
+        raise GitError(f"Como mucho {MAX_SHARED_PATHS} carpetas persistentes.")
+    for a in out:
+        for b in out:
+            if a != b and b.startswith(a + "/"):
+                raise GitError(f"«{b}» está dentro de «{a}»: deja solo una de las dos.")
+    return out
+
+
+# Se ejecuta COMO EL USUARIO (nunca root): el repositorio es del cliente y puede
+# traer enlaces simbólicos; un `rm -rf`/`ln` de root siguiéndolos tocaría
+# ficheros ajenos. Los argumentos van posicionales, no interpolados.
+_LINK_SHARED_SH = """set -e
+shared="$1"; rel="$2"; shift 2
+for p in "$@"; do
+  s="$shared/$p"; r="$rel/$p"
+  if [ ! -e "$s" ]; then
+    mkdir -p "$(dirname "$s")"
+    # Primera vez: lo que traiga el repositorio en esa ruta pasa a ser el
+    # contenido inicial de la carpeta persistente.
+    if [ -e "$r" ] && [ ! -L "$r" ]; then mv "$r" "$s"; else mkdir -p "$s"; fi
+  fi
+  rm -rf "$r"
+  mkdir -p "$(dirname "$r")"
+  ln -sfn "$s" "$r"
+done
+"""
+
+
 def gen_webhook_token() -> str:
     return secrets.token_urlsafe(32)
 
@@ -241,10 +296,11 @@ class GitManager:
 
     # ── Setup (clonado inicial) ───────────────────────────────────────────────
     def setup(self, user: str, domain: str, repo_url: str, branch: str = "main",
-              build_commands: str = "", keep: int = 5) -> dict:
+              build_commands: str = "", keep: int = 5, shared_paths: str = "") -> dict:
         """Activa git deploy: valida docroot vacío, clona bare, primer deploy."""
         repo_url = validate_repo_url(repo_url)
         branch = sanitize_ref(branch)
+        parse_shared_paths(shared_paths)        # fallar ANTES de clonar nada
 
         domain_root = _domain_root(user, domain)
         public_html = _public_html(user, domain)
@@ -290,14 +346,15 @@ class GitManager:
 
         return self.deploy(user, domain, branch=branch,
                            build_commands=build_commands, keep=keep,
-                           trigger="initial", _first=True)
+                           trigger="initial", _first=True, shared_paths=shared_paths)
 
     # ── Deploy (crear release y activarla) ──────────────────────────────────────
     def deploy(self, user: str, domain: str, branch: str = "main",
                build_commands: str = "", keep: int = 5,
-               trigger: str = "manual", _first: bool = False) -> dict:
+               trigger: str = "manual", _first: bool = False, shared_paths: str = "") -> dict:
         """Hace fetch, crea una release nueva, ejecuta build y reapunta el symlink."""
         branch = sanitize_ref(branch)
+        shared = parse_shared_paths(shared_paths)
         bare = _bare_repo(user, domain)
         if not os.path.isdir(bare):
             raise GitError("El despliegue Git no está configurado para este dominio")
@@ -344,11 +401,28 @@ class GitManager:
 
         # 4) Symlink de shared/.env si existe (persistencia entre releases)
         shared_env = f"{_shared_dir(user, domain)}/.env"
+        # Si aún no hay .env compartido pero la release ACTIVA tiene uno propio
+        # (creado después de desplegar, p. ej. con el editor del panel), se
+        # adopta: si no, ese .env se perdería en este despliegue. Como el usuario.
+        if not os.path.exists(shared_env):
+            prev_env = os.path.join(os.path.realpath(_public_html(user, domain)), ".env")
+            if os.path.isfile(prev_env) and not os.path.islink(prev_env):
+                _run_user(["cp", "-p", prev_env, shared_env], user=user, timeout=60)
         if os.path.isfile(shared_env):
             _run(["ln", "-sfn", shared_env, f"{rel_dir}/.env"])
 
         # Los archivos del repo quedan con owner del usuario (no root)
         _chown_tree(rel_dir, user)
+
+        # 4b) Carpetas persistentes: enlazarlas en la release ANTES del build
+        #     (el build puede necesitarlas) y como el usuario (ver _LINK_SHARED_SH).
+        if shared:
+            rc, out, err = _run_user(
+                ["bash", "-c", _LINK_SHARED_SH, "svq-shared", _shared_dir(user, domain), rel_dir] + shared,
+                user=user, cwd=rel_dir, timeout=600)
+            if rc != 0:
+                _run(["rm", "-rf", rel_dir])
+                raise GitError(f"No se pudieron enlazar las carpetas persistentes: {(err or out)[-400:]}")
 
         # 5) Ejecutar comandos de build COMO EL USUARIO sin privilegios (código
         #    del cliente: jamás como root). La ACL de traverse le deja entrar.

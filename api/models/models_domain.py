@@ -197,6 +197,9 @@ class Domain(Base):
     git_build_commands = Column(Text, nullable=True)  # uno por línea, ejecutados como el usuario
     git_deploy_key_pub = Column(Text, nullable=True)  # clave pública SSH (la privada en ~/.ssh)
     git_keep_releases  = Column(Integer, default=5, nullable=False)
+    # Carpetas que se conservan entre despliegues (una por línea; viven en
+    # git/shared/ y se enlazan en cada release). Ver git_manager.parse_shared_paths.
+    git_shared_paths   = Column(Text, nullable=True)
 
     # Estadísticas
     disk_usage = Column(Integer, default=0)  # MB (legacy)

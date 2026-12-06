@@ -1,0 +1,111 @@
+# Compilar y desplegar una aplicación Rust en SVQPanel
+#
+# Copia este archivo a tu repositorio como  .github/workflows/desplegar.yml
+# y ajusta las tres variables de «env». Guía completa: docs/aplicaciones/README.md
+#
+# Qué hace en cada «git push» a main:
+#   1. Compila el frontend y el binario en los servidores de GitHub (no en tu hosting).
+#   2. Publica el resultado (binario + carpetas necesarias) en la rama «deploy».
+#   3. Avisa al panel, que descarga esa rama, cambia a la versión nueva y reinicia la app.
+
+name: Compilar y desplegar
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:        # permite lanzarlo a mano desde la pestaña Actions
+
+permissions:
+  contents: write           # para publicar la rama «deploy»
+
+concurrency:
+  group: desplegar
+  cancel-in-progress: true
+
+env:
+  # Nombre del binario: el «name» de [package] en tu Cargo.toml.
+  BINARIO: mi-app
+  # Rama donde se publica lo compilado. Es la que se indica en el panel (pestaña Git).
+  RAMA_DESPLIEGUE: deploy
+  # Carpetas que la aplicación necesita en el servidor además del binario.
+  # NO pongas aquí las que guardan datos de producción (storage…): esas van en
+  # «Carpetas persistentes» del panel.
+  ARCHIVOS: public resources lang database
+
+jobs:
+  desplegar:
+    # IMPORTANTE: fija la versión, no uses «ubuntu-latest». Un binario compilado
+    # en un sistema MÁS NUEVO que el del servidor no arranca («GLIBC_x.y not
+    # found»). ubuntu-24.04 es compatible con los servidores Debian 13.
+    runs-on: ubuntu-24.04
+    env:
+      CARGO_TERM_COLOR: always
+      # Laravel Rust configura un directorio de compilación compartido en
+      # .cargo/config.toml; aquí lo devolvemos a ./target (lo espera la caché).
+      CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2      # las siguientes compilaciones tardan mucho menos
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Compilar el frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Compilar el binario
+        run: cargo build --release --locked
+
+      - name: Preparar la versión
+        run: |
+          mkdir -p salida
+          cp "target/release/$BINARIO" salida/
+          strip "salida/$BINARIO"
+          for d in $ARCHIVOS; do
+            if [ -e "$d" ]; then cp -r "$d" salida/; fi
+          done
+          rm -f salida/public/hot      # marca del servidor de desarrollo de Vite
+          ls -la salida
+
+      - name: Publicar en la rama de despliegue
+        run: |
+          mensaje="Versión ${GITHUB_SHA::7}: $(git log -1 --pretty=%s | head -c 80)"
+          cd salida
+          git init -q -b "$RAMA_DESPLIEGUE"
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git commit -q -m "$mensaje"
+          # --force: la rama solo contiene la última versión compilada (así el
+          # repositorio no crece con un binario nuevo en cada despliegue).
+          git push -q --force \
+            "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" \
+            "$RAMA_DESPLIEGUE"
+
+      - name: Avisar al panel
+        env:
+          # Secreto del repositorio con la URL del webhook que muestra el panel
+          # (pestaña Git → Auto-deploy por Webhook).
+          SVQ_WEBHOOK_URL: ${{ secrets.SVQ_WEBHOOK_URL }}
+        run: |
+          if [ -z "$SVQ_WEBHOOK_URL" ]; then
+            echo "Falta el secreto SVQ_WEBHOOK_URL: la rama está publicada pero el panel no se ha avisado."
+            echo "Despliega a mano desde el panel (Git → Actualizar ahora) o añade el secreto."
+            exit 0
+          fi
+          cuerpo="{\"ref\":\"refs/heads/$RAMA_DESPLIEGUE\"}"
+          token="${SVQ_WEBHOOK_URL##*/}"
+          firma=$(printf '%s' "$cuerpo" | openssl dgst -sha256 -hmac "$token" | sed 's/^.* //')
+          curl -fsS -X POST "$SVQ_WEBHOOK_URL" \
+            -H "Content-Type: application/json" \
+            -H "X-Hub-Signature-256: sha256=$firma" \
+            -d "$cuerpo"
+          echo
+          echo "Panel avisado. El despliegue tarda unos segundos; míralo en la pestaña Git del dominio."

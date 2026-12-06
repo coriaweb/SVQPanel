@@ -1,9 +1,9 @@
 """
 Endpoint público del webhook de despliegue Git (SIN autenticación).
 
-Se monta con prefix="" e include_in_schema=False, igual que el router de
-autoconfig de correo, porque GitHub/GitLab llaman a una URL fija del dominio:
-    POST https://{dominio}/git/webhook/{token}
+URL: POST https://{panel}:8083/api/git/webhook/{token}  (la del PANEL, no la del
+dominio: el vhost del panel solo pasa /api/ al backend, y el de un dominio le
+pasa todo a la propia web).
 
 Seguridad:
   - El {token} identifica el dominio (columna domains.git_webhook_token, índice).
@@ -63,7 +63,7 @@ def _extract_ref(body: bytes) -> str:
 
 
 def _run_deploy_bg(domain_id: int, username: str, domain_name: str,
-                   branch: str, build_commands: str, keep: int):
+                   branch: str, build_commands: str, keep: int, shared_paths: str = ""):
     """Ejecuta el deploy y registra el resultado (en BackgroundTask, su propia sesión)."""
     db = SessionLocal()
     try:
@@ -71,6 +71,7 @@ def _run_deploy_bg(domain_id: int, username: str, domain_name: str,
             result = GitManager().deploy(
                 username, domain_name, branch=branch,
                 build_commands=build_commands or "", keep=keep, trigger="webhook",
+                shared_paths=shared_paths or "",
             )
             rec = GitDeployment(
                 domain_id=domain_id, commit_sha=result.get("commit_sha"),
@@ -123,6 +124,7 @@ async def git_webhook(token: str, request: Request):
         task = BackgroundTask(
             _run_deploy_bg, domain.id, owner.username, domain.domain_name,
             branch, domain.git_build_commands or "", domain.git_keep_releases or 5,
+            domain.git_shared_paths or "",
         )
         return JSONResponse(status_code=200, content={"status": "deploying"}, background=task)
     finally:

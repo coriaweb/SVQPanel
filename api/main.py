@@ -940,6 +940,8 @@ def _run_migrations():
         "ALTER TABLE domains ADD COLUMN IF NOT EXISTS git_provider VARCHAR(20) DEFAULT 'github'",
         "ALTER TABLE domains ADD COLUMN IF NOT EXISTS git_webhook_token VARCHAR(64)",
         "ALTER TABLE domains ADD COLUMN IF NOT EXISTS git_build_commands TEXT",
+        # Carpetas persistentes entre despliegues Git (storage/, subidas, SQLite…)
+        "ALTER TABLE domains ADD COLUMN IF NOT EXISTS git_shared_paths TEXT",
         "ALTER TABLE domains ADD COLUMN IF NOT EXISTS git_deploy_key_pub TEXT",
         "ALTER TABLE domains ADD COLUMN IF NOT EXISTS git_keep_releases INTEGER NOT NULL DEFAULT 5",
         "CREATE INDEX IF NOT EXISTS ix_domains_git_webhook_token ON domains(git_webhook_token)",
@@ -1184,7 +1186,11 @@ app.include_router(antispam.router,           prefix="/api", tags=["Antispam"])
 app.include_router(branding.router,           prefix="/api", tags=["Branding"])
 # Autoconfig/Autodiscover sin prefijo (clientes de correo los buscan en rutas raíz)
 app.include_router(mail.router, prefix="", include_in_schema=False)
-# Webhook de despliegue Git sin prefijo (GitHub/GitLab llaman a /git/webhook/{token})
+# Webhook de despliegue Git. La URL buena es la del PANEL: /api/git/webhook/{token}
+# (el vhost del panel solo pasa /api/ al backend). La ruta sin prefijo se conserva
+# por compatibilidad, pero NUNCA fue alcanzable: ni el vhost de los dominios ni
+# el del panel la enrutan hasta aquí (por eso el auto-deploy no llegaba a dispararse).
+app.include_router(git_webhook.router, prefix="/api", include_in_schema=False)
 app.include_router(git_webhook.router, prefix="", include_in_schema=False)
 
 # Manejo de errores HTTP 413 (Payload Too Large)

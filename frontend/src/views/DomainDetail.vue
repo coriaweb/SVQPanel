@@ -1207,6 +1207,16 @@ php artisan tinker --execute="Cache::put('svq', 'ok', 60); echo Cache::get('svq'
                       placeholder="composer install --no-dev --optimize-autoloader&#10;npm ci && npm run build"></textarea>
             <small class="dd-muted">Se ejecutan tras cada despliegue, como tu usuario, dentro de la release.</small>
           </div>
+          <div class="dd-field">
+            <label>Carpetas persistentes (opcional, una por línea)</label>
+            <textarea class="form-control mono" rows="2" v-model="gitForm.shared_paths"
+                      placeholder="storage&#10;public/uploads"></textarea>
+            <small class="dd-muted">
+              Cada despliegue es una carpeta nueva con lo que hay en el repositorio. Lo que tu web escribe en producción
+              (el <code>storage</code> de Laravel, subidas de usuarios, una base SQLite…) pon aquí su carpeta para que se
+              conserve entre despliegues. El <code>.env</code> ya se conserva solo.
+            </small>
+          </div>
 
           <!-- Deploy key para repos privados -->
           <div class="border rounded p-3 mt-3" style="background:var(--surface-inset)">
@@ -1239,16 +1249,40 @@ php artisan tinker --execute="Cache::put('svq', 'ok', 60); echo Cache::get('svq'
             </div>
           </div>
 
+          <!-- Ajustes del despliegue (se aplican en el siguiente despliegue) -->
+          <details class="border rounded p-3 mt-3" style="background:var(--surface-inset)">
+            <summary style="cursor:pointer"><strong><i class="bi bi-sliders me-1"></i>Ajustes del despliegue</strong></summary>
+            <div class="dd-field" style="margin-top:.75rem">
+              <label>Comandos de build (uno por línea)</label>
+              <textarea class="form-control mono" rows="3" v-model="gitForm.build_commands"
+                        placeholder="composer install --no-dev --optimize-autoloader"></textarea>
+            </div>
+            <div class="dd-field">
+              <label>Carpetas persistentes (una por línea)</label>
+              <textarea class="form-control mono" rows="2" v-model="gitForm.shared_paths" placeholder="storage&#10;public/uploads"></textarea>
+              <small class="dd-muted">
+                Se conservan entre despliegues (viven fuera de las releases y se enlazan en cada una): el <code>storage</code>
+                de Laravel, subidas de usuarios, una base SQLite… La primera vez, lo que traiga el repositorio en esa ruta
+                pasa a ser su contenido inicial. El <code>.env</code> ya se conserva solo.
+              </small>
+            </div>
+            <div class="dd-field" style="max-width:14rem">
+              <label>Releases a conservar</label>
+              <input type="number" min="1" max="30" class="form-control" v-model.number="gitForm.keep_releases">
+            </div>
+            <BaseButton size="sm" variant="primary" :loading="gitSaving" @click="saveGitSettings">Guardar ajustes</BaseButton>
+          </details>
+
           <!-- Webhook -->
           <div class="border rounded p-3 mt-3" style="background:var(--surface-inset)">
             <strong><i class="bi bi-broadcast me-1"></i>Auto-deploy por Webhook</strong>
             <p class="dd-muted mb-2" style="font-size:.85rem">
-              Añade esta URL en los Webhooks de tu repo (content-type JSON, secret = el token de la URL).
+              Añade esta URL en los Webhooks de tu repo (content-type JSON, secret = el token del final de la URL).
               Cada push a <code>{{ git.branch }}</code> desplegará automáticamente.
             </p>
             <div class="d-flex gap-2">
-              <input class="form-control mono" readonly :value="git.webhook_url">
-              <BaseButton size="sm" variant="ghost" @click="copyText(git.webhook_url)"><i class="bi bi-clipboard"></i></BaseButton>
+              <input class="form-control mono" readonly :value="gitWebhookUrl">
+              <BaseButton size="sm" variant="ghost" @click="copyText(gitWebhookUrl)"><i class="bi bi-clipboard"></i></BaseButton>
             </div>
           </div>
 
@@ -2505,7 +2539,7 @@ location @maintenance {
     const gitDeploying = ref(false)
     const gitKeyGen = ref(false)
     const gitRolling = ref('')
-    const gitForm = ref({ repo_url: '', branch: 'main', provider: 'github', build_commands: '', keep_releases: 5 })
+    const gitForm = ref({ repo_url: '', branch: 'main', provider: 'github', build_commands: '', keep_releases: 5, shared_paths: '' })
 
     const loadGit = async () => {
       gitLoading.value = true
@@ -2515,6 +2549,7 @@ location @maintenance {
         if (git.value.enabled) {
           gitForm.value.branch = git.value.branch || 'main'
           gitForm.value.build_commands = git.value.build_commands || ''
+          gitForm.value.shared_paths = git.value.shared_paths || ''
           gitForm.value.keep_releases = git.value.keep_releases || 5
           await loadGitDeployments()
         }
@@ -2565,6 +2600,23 @@ location @maintenance {
         await loadGitDeployments()
       } catch (e) { store.showNotification('Error: ' + e.message, 'danger') }
       finally { gitRolling.value = '' }
+    }
+    // La URL del webhook es la del panel (lo que hay en la barra del navegador).
+    const gitWebhookUrl = computed(() => {
+      const p = git.value?.webhook_url || ''
+      return p.startsWith('/') ? window.location.origin + p : p
+    })
+    const saveGitSettings = async () => {
+      gitSaving.value = true
+      try {
+        const r = await api.updateGit(domainId.value, {
+          build_commands: gitForm.value.build_commands, shared_paths: gitForm.value.shared_paths,
+          keep_releases: gitForm.value.keep_releases })
+        git.value = { ...git.value, ...r.data }
+        gitForm.value.shared_paths = git.value.shared_paths || ''
+        store.showNotification('Ajustes guardados: se aplican en el siguiente despliegue', 'success')
+      } catch (e) { store.showNotification('Error: ' + e.message, 'danger') }
+      finally { gitSaving.value = false }
     }
     const doDisableGit = async () => {
       if (!confirm('¿Desactivar el despliegue Git? Los archivos actuales se conservan.')) return
@@ -2782,7 +2834,7 @@ location @maintenance {
       statsUrl, statsLoading, statsError, loadStats,
       appForm, installing, installResult, doInstallApp, appNeedsAdmin, appNeedsEmail, wpLocales,
       detectedApp, appLabel,
-      git, gitDeployments, gitLoading, gitSaving, gitDeploying, gitKeyGen, gitRolling, gitForm,
+      git, gitDeployments, gitLoading, gitSaving, gitDeploying, gitKeyGen, gitRolling, gitForm, saveGitSettings, gitWebhookUrl,
       loadGit, genKey, doSetup, doDeploy, doRollback, doDisableGit, copyText,
       showReadonlyForm, readonlyIps, readonlySaving, saveReadonlyMode, editReadonlyIps,
       domainKnownBots, domainCustomBots, botsLoading, botsSaving, saveDomainBots, toggleBotEnabled,

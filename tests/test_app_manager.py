@@ -383,3 +383,43 @@ def test_rutas_logicas_con_public_html_enlazado(tmp_path):
     cfg = dict(am.DEFAULTS, dir="public_html", static_dir="public")
     assert am.app_dir(str(root), cfg) == f"{root}/public_html"
     assert am.static_root(str(root), cfg) == f"{root}/public_html/public"
+
+
+# ── Despliegue Git: carpetas persistentes ────────────────────────────────────
+def test_parse_shared_paths():
+    from scripts.git_manager import parse_shared_paths, GitError
+    assert parse_shared_paths("storage\n/public/img/\n\n  storage  \n") == ["storage", "public/img"]
+    assert parse_shared_paths("") == [] and parse_shared_paths(None) == []
+    for bad in ("../fuera", "a/../b", "/etc/passwd/../x", "con espacio", "a;rm -rf", ".env", ".git/hooks",
+                "$(id)", "storage\nstorage/app"):
+        with pytest.raises(GitError):
+            parse_shared_paths(bad)
+    with pytest.raises(GitError):
+        parse_shared_paths("\n".join(f"d{i}" for i in range(11)))
+
+
+def test_enlazado_de_carpetas_persistentes(tmp_path):
+    """El guion real: la 1.ª vez siembra con lo del repo; después enlaza y conserva."""
+    import subprocess
+    from scripts.git_manager import _LINK_SHARED_SH
+    shared, r1, r2 = tmp_path / "shared", tmp_path / "rel1", tmp_path / "rel2"
+    for r in (r1, r2):
+        (r / "storage" / "app").mkdir(parents=True)
+        (r / "storage" / "app" / "semilla.txt").write_text("del repo")
+        (r / "public").mkdir()
+    shared.mkdir()
+
+    def link(rel):
+        subprocess.run(["bash", "-c", _LINK_SHARED_SH, "svq-shared", str(shared), str(rel),
+                        "storage", "public/img"], check=True)
+    link(r1)
+    assert (r1 / "storage").is_symlink() and (r1 / "public" / "img").is_symlink()
+    assert (shared / "storage" / "app" / "semilla.txt").read_text() == "del repo"     # sembrado
+    (r1 / "storage" / "app" / "base.sqlite").write_text("datos de producción")        # la app escribe
+    (r1 / "public" / "img" / "foto.jpg").write_text("subida")
+    link(r2)                                                                          # siguiente despliegue
+    assert (r2 / "storage" / "app" / "base.sqlite").read_text() == "datos de producción"
+    assert (r2 / "public" / "img" / "foto.jpg").read_text() == "subida"
+    assert not (r2 / "storage" / "app").is_symlink() and (r2 / "storage").resolve() == (shared / "storage").resolve()
+    link(r2)                                                                          # repetir no rompe nada
+    assert (r2 / "storage" / "app" / "base.sqlite").exists()
