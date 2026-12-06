@@ -152,8 +152,13 @@ host    all   all      ::1/128         scram-sha-256
 """
 
 IDENT = """# Generado por SVQPanel (scripts/pg_clients.py) — ver pg_hba.conf.
+# postgres: restaurar/importar volcados conectado como el dueño de la base.
+# root: el propio panel (corre como root), para el explorador de tablas, que
+#       abre la sesión como el rol del cliente y así solo ve y toca lo suyo.
+# Ninguno de los dos gana nada: ambos ya administran la instancia.
 # MAPA        USUARIO DEL SISTEMA   ROL DE POSTGRESQL
 svqpanel      postgres              all
+svqpanel      root                  all
 """
 
 
@@ -580,3 +585,150 @@ def dump_stream(db_name: str, chunk: int = 65536) -> Iterator[bytes]:
         gz.stdout.close()
         gz.wait()
         dump.wait()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Explorador (ver tablas y ejecutar consultas desde el panel)
+# ─────────────────────────────────────────────────────────────────────────────
+# En vez de instalar una herramienta web aparte (otra aplicación PHP expuesta a
+# internet y otro bloque en el vhost del panel), las consultas se ejecutan desde
+# el propio panel, tras su autenticación. La sesión se abre COMO EL ROL DUEÑO
+# (socket + mapa svqpanel de pg_ident), nunca como superusuario: la consulta
+# tiene exactamente los permisos del cliente. Límites para que una consulta
+# pesada no ate un hilo del panel ni devuelva un resultado inmanejable.
+QUERY_MAX_ROWS = 500
+QUERY_MAX_CELL = 2000
+QUERY_TIMEOUT = 20          # segundos por consulta
+QUERY_MAX_SQL = 100_000     # caracteres
+SOCKET_DIR = "/var/run/postgresql"
+
+
+def _cell(v):
+    """Valor de una celda listo para JSON (y recortado si es enorme)."""
+    if v is None or isinstance(v, (bool, int)):
+        return v
+    if isinstance(v, float):
+        return v if v == v and v not in (float("inf"), float("-inf")) else str(v)
+    if isinstance(v, (bytes, bytearray, memoryview)):
+        b = bytes(v)
+        text = "\\x" + b[:QUERY_MAX_CELL // 2].hex()
+        return text + ("…" if len(b) > QUERY_MAX_CELL // 2 else "")
+    text = v if isinstance(v, str) else str(v)
+    return text if len(text) <= QUERY_MAX_CELL else text[:QUERY_MAX_CELL] + "…"
+
+
+def _connect(db_name: str, role: str):
+    import psycopg2
+    return psycopg2.connect(
+        host=SOCKET_DIR, port=port(), dbname=db_name, user=role, connect_timeout=5,
+        application_name="svqpanel-explorador",
+        options=f"-c statement_timeout={QUERY_TIMEOUT * 1000} -c lock_timeout=5000 "
+                "-c idle_in_transaction_session_timeout=30000")
+
+
+def run_query(db_name: str, role: str, sql, params=None, max_rows: int = QUERY_MAX_ROWS) -> Dict:
+    """Ejecuta SQL en `db_name` como `role` y devuelve
+    {columns, rows, row_count, truncated, status, elapsed_ms} o {error}.
+    `sql` puede ser texto o un objeto psycopg2.sql (para identificadores)."""
+    import threading
+    import psycopg2
+    ident(db_name, "nombre de base")
+    ident(role, "usuario")
+    if isinstance(sql, str):
+        if not sql.strip():
+            raise PgError("Escribe una consulta.")
+        if len(sql) > QUERY_MAX_SQL:
+            raise PgError("La consulta es demasiado larga.")
+        if "\x00" in sql:
+            raise PgError("La consulta contiene un byte nulo.")
+    if not enabled():
+        raise PgError("PostgreSQL para clientes no está activado en este servidor")
+    try:
+        conn = _connect(db_name, role)
+    except psycopg2.OperationalError as e:
+        msg = str(e)
+        if "Peer authentication failed" in msg or "no pg_hba.conf entry" in msg:
+            ensure_auth()               # instancia creada con una versión anterior del panel
+            try:
+                conn = _connect(db_name, role)
+            except psycopg2.OperationalError as e2:
+                raise PgError(_short(e2))
+        elif "is not permitted to log in" in msg:
+            raise PgError("La base de datos está suspendida.")
+        else:
+            raise PgError(_short(e))
+    # Tope duro: la consulta podría subirse su propio statement_timeout. Pasado
+    # el margen se cancela desde fuera.
+    timer = threading.Timer(QUERY_TIMEOUT + 3, lambda: _safe_cancel(conn))
+    timer.daemon = True
+    start = time.time()
+    try:
+        conn.autocommit = True
+        timer.start()
+        with conn.cursor() as cur:
+            try:
+                cur.execute(sql, params)
+            except psycopg2.Error as e:
+                return {"error": _short(e), "elapsed_ms": int((time.time() - start) * 1000)}
+            out = {"columns": [], "rows": [], "truncated": False,
+                   "row_count": cur.rowcount if cur.rowcount is not None else -1,
+                   "status": cur.statusmessage or ""}
+            if cur.description:
+                out["columns"] = [d[0] for d in cur.description]
+                rows = cur.fetchmany(max_rows + 1)
+                out["truncated"] = len(rows) > max_rows
+                out["rows"] = [[_cell(v) for v in r] for r in rows[:max_rows]]
+            out["elapsed_ms"] = int((time.time() - start) * 1000)
+            return out
+    finally:
+        timer.cancel()
+        try:
+            conn.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def _safe_cancel(conn) -> None:
+    try:
+        conn.cancel()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _short(e) -> str:
+    text = (getattr(e, "pgerror", None) or str(e) or "error").strip()
+    return text[:600]
+
+
+_TABLES_SQL = """
+SELECT n.nspname AS esquema, c.relname AS nombre,
+       CASE c.relkind WHEN 'r' THEN 'tabla' WHEN 'p' THEN 'tabla' WHEN 'v' THEN 'vista'
+                      WHEN 'm' THEN 'vista materializada' END AS tipo,
+       GREATEST(c.reltuples, 0)::bigint AS filas_aprox,
+       pg_total_relation_size(c.oid) AS bytes
+FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE c.relkind IN ('r', 'p', 'v', 'm')
+  AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname !~ '^pg_toast'
+ORDER BY 1, 2
+"""
+
+
+def list_tables(db_name: str, role: str) -> List[Dict]:
+    res = run_query(db_name, role, _TABLES_SQL, max_rows=2000)
+    if res.get("error"):
+        raise PgError(res["error"])
+    return [dict(zip(("schema", "name", "kind", "rows_estimate", "bytes"), r)) for r in res["rows"]]
+
+
+def table_rows(db_name: str, role: str, schema: str, table: str, offset: int = 0, limit: int = 100) -> Dict:
+    """Filas de una tabla. El nombre se entrecomilla con psycopg2.sql (admite
+    cualquier nombre que el cliente haya creado, sin posibilidad de inyección)."""
+    from psycopg2 import sql as pgsql
+    for part in (schema, table):
+        if not part or len(part) > 200 or "\x00" in part:
+            raise PgError("Nombre de tabla no válido")
+    limit = max(1, min(int(limit), QUERY_MAX_ROWS))
+    offset = max(0, int(offset))
+    q = pgsql.SQL("SELECT * FROM {}.{} LIMIT %s OFFSET %s").format(pgsql.Identifier(schema),
+                                                                  pgsql.Identifier(table))
+    return run_query(db_name, role, q, params=(limit, offset), max_rows=limit)

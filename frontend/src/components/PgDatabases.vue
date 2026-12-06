@@ -41,6 +41,7 @@
             <td class="mono">{{ r.size_mb }} MB</td>
             <td><span class="pg-badge" :class="r.is_suspended ? 'pg-badge--bad' : 'pg-badge--ok'">{{ r.is_suspended ? 'Suspendida' : 'Activa' }}</span></td>
             <td class="pg-actions">
+              <button class="pg-mini" title="Explorar: ver tablas y ejecutar consultas" :disabled="!!busy || r.is_suspended" @click="exploring = r"><i class="bi bi-table"></i></button>
               <button class="pg-mini" title="Descargar volcado (.sql.gz)" :disabled="!!busy" @click="exportDb(r)"><i class="bi bi-download"></i></button>
               <button class="pg-mini" title="Importar un volcado (sustituye el contenido)" :disabled="!!busy" @click="pickImport(r)">
                 <span v-if="busy === 'i' + r.id" class="spinner"></span><i v-else class="bi bi-upload"></i></button>
@@ -97,6 +98,9 @@
       <template #footer><BaseButton variant="primary" size="sm" @click="created = null">Ya los he guardado</BaseButton></template>
     </Modal>
 
+    <!-- Explorador de tablas y consultas (dentro del panel, sin herramienta externa) -->
+    <PgExplorer v-if="exploring" :database="exploring" @close="exploring = null; load()" />
+
     <!-- Acceso remoto -->
     <Modal :is-open="!!remoteRow" :title="'Acceso remoto a ' + (remoteRow ? remoteRow.db_name : '')" @close="remoteRow = null">
       <p class="pg-muted" style="margin-top:0">
@@ -145,10 +149,11 @@ import BaseCard from './ui/BaseCard.vue'
 import BaseButton from './ui/BaseButton.vue'
 import Modal from './Modal.vue'
 import PasswordField from './PasswordField.vue'
+import PgExplorer from './PgExplorer.vue'
 
 export default {
   name: 'PgDatabases',
-  components: { BaseCard, BaseButton, Modal, PasswordField },
+  components: { BaseCard, BaseButton, Modal, PasswordField, PgExplorer },
   props: {
     users: { type: Array, default: () => [] },
     isAdminOrReseller: { type: Boolean, default: false },
@@ -165,6 +170,7 @@ export default {
     const userTouched = ref(false)
     const fileInput = ref(null)
     const remoteRow = ref(null)
+    const exploring = ref(null)
     const remote = ref(null)
     const newIp = ref('')
     let importRow = null
@@ -288,7 +294,7 @@ export default {
     }
 
     onMounted(load)
-    return { info, rows, fileInput, pickImport, doImport, remoteRow, remote, newIp, openRemote, addRemote, removeRemote, busy, showCreate, created, pwRow, newPassword, userTouched, form, prefix,
+    return { info, rows, exploring, load, fileInput, pickImport, doImport, remoteRow, remote, newIp, openRemote, addRemote, removeRemote, busy, showCreate, created, pwRow, newPassword, userTouched, form, prefix,
              install, openCreate, syncUser, create, openPassword, savePassword, toggleSuspend, remove, exportDb }
   },
 }

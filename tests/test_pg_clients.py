@@ -36,7 +36,8 @@ def test_hba_y_conf():
     assert all(l[-1] == "scram-sha-256" for l in lines if l[0] == "host")
     assert not any("trust" in l for l in lines)
     ident = [l.split() for l in pg.IDENT.splitlines() if l and not l.startswith("#")]
-    assert ident == [["svqpanel", "postgres", "all"]]       # nadie más que postgres usa el mapa
+    # Solo los dos usuarios del sistema que ya administran la instancia usan el mapa
+    assert ident == [["svqpanel", "postgres", "all"], ["svqpanel", "root", "all"]]
     assert not any(l[0] == "host" and l[3] not in ("127.0.0.1/32", "::1/128") for l in lines)
     conf = pg._conf(5433)
     assert "listen_addresses = 'localhost'" in conf and "port = 5433" in conf
@@ -401,3 +402,95 @@ def test_run_copy_copia_las_pg(monkeypatch):
     C.run_copy({"host": "h"}, dict(data, pgsql={}), rep2, do_verify=False,
                pg_restore=lambda *a, **k: done.append("no"))
     assert "no" not in done and rep2.fails and rep2.fails[0][0] == "copy-pg"
+
+
+# ── Explorador (consultas desde el panel) ────────────────────────────────────
+def test_ident_permite_al_panel_abrir_sesion_como_el_rol():
+    ident = [l.split() for l in pg.IDENT.splitlines() if l and not l.startswith("#")]
+    assert ["svqpanel", "postgres", "all"] in ident and ["svqpanel", "root", "all"] in ident
+    assert len(ident) == 2                                   # nadie más
+
+
+def test_celdas_listas_para_json():
+    import datetime, decimal, json
+    vals = [None, True, 3, 1.5, float("nan"), b"\x01\xff", "hola", datetime.date(2026, 1, 2),
+            decimal.Decimal("1.10"), {"a": 1}, [1, 2]]
+    out = [pg._cell(v) for v in vals]
+    json.dumps(out)                                          # todo serializable
+    assert out[:4] == [None, True, 3, 1.5] and out[4] == "nan"
+    assert out[5] == "\\x01ff" and out[7] == "2026-01-02" and out[8] == "1.10"
+    assert len(pg._cell("x" * 9000)) == pg.QUERY_MAX_CELL + 1   # recortado
+
+
+class _Cur:
+    def __init__(self, rows=None, cols=None, fail=None):
+        self.rows, self.cols, self.fail = rows or [], cols, fail
+        self.rowcount, self.statusmessage, self.executed = len(self.rows), "SELECT", None
+        self.description = [(c,) for c in cols] if cols else None
+
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+
+    def execute(self, sql, params=None):
+        self.executed = (sql, params)
+        if self.fail:
+            raise self.fail
+
+    def fetchmany(self, n): return self.rows[:n]
+
+
+class _Conn:
+    def __init__(self, cur):
+        self.cur, self.closed, self.autocommit = cur, False, False
+
+    def cursor(self): return self.cur
+    def close(self): self.closed = True
+    def cancel(self): pass
+
+
+def _con_conexion(monkeypatch, cur):
+    conn = _Conn(cur)
+    seen = {}
+    monkeypatch.setattr(pg, "enabled", lambda: True)
+    monkeypatch.setattr(pg, "_connect", lambda d, r: (seen.update(db=d, role=r), conn)[1])
+    return conn, seen
+
+
+def test_run_query_como_el_rol_y_con_tope_de_filas(monkeypatch):
+    cur = _Cur(rows=[(i, "x") for i in range(pg.QUERY_MAX_ROWS + 50)], cols=["id", "v"])
+    conn, seen = _con_conexion(monkeypatch, cur)
+    res = pg.run_query("juan_tienda", "juan_tienda", "SELECT * FROM t")
+    assert seen == {"db": "juan_tienda", "role": "juan_tienda"}      # sesión como el dueño
+    assert res["columns"] == ["id", "v"] and len(res["rows"]) == pg.QUERY_MAX_ROWS and res["truncated"]
+    assert conn.autocommit is True and conn.closed is True
+
+
+def test_run_query_devuelve_el_error_de_postgres(monkeypatch):
+    import psycopg2
+    conn, _ = _con_conexion(monkeypatch, _Cur(fail=psycopg2.ProgrammingError("permission denied for table x")))
+    res = pg.run_query("juan_tienda", "juan_tienda", "SELECT 1")
+    assert "permission denied" in res["error"] and conn.closed
+
+
+def test_run_query_valida_antes_de_conectar(monkeypatch):
+    called = []
+    monkeypatch.setattr(pg, "enabled", lambda: True)
+    monkeypatch.setattr(pg, "_connect", lambda d, r: called.append(1))
+    for args in (("postgres", "juan", "SELECT 1"), ("juan_db", "pg_x", "SELECT 1"), ("juan_db", "juan", "   "),
+                 ("juan_db", "juan", "SELECT 1\x00"), ("juan_db", "juan", "x" * (pg.QUERY_MAX_SQL + 1))):
+        with pytest.raises(PgError):
+            pg.run_query(*args)
+    assert called == []
+
+
+def test_filas_de_tabla_entrecomilla_el_nombre(monkeypatch):
+    """Un nombre de tabla raro (o malicioso) va como identificador, nunca como SQL."""
+    from psycopg2 import sql as pgsql
+    cur = _Cur(rows=[(1,)], cols=["id"])
+    _con_conexion(monkeypatch, cur)
+    pg.table_rows("juan_tienda", "juan_tienda", "public", 't"; DROP TABLE x; --', offset=-5, limit=99999)
+    q, params = cur.executed
+    assert isinstance(q, pgsql.Composed)
+    idents = [p for p in q.seq if isinstance(p, pgsql.Identifier)]
+    assert [i.strings for i in idents] == [("public",), ('t"; DROP TABLE x; --',)]
+    assert params == (pg.QUERY_MAX_ROWS, 0)                  # límites saneados

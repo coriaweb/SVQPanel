@@ -11,6 +11,9 @@ Bases de datos PostgreSQL de clientes (instancia aparte: scripts/pg_clients.py).
   GET    /api/pg-databases/{id}/remote-hosts        → IPs autorizadas + datos de conexión
   POST   /api/pg-databases/{id}/remote-hosts        → autorizar una IP
   DELETE /api/pg-databases/{id}/remote-hosts/{ip}   → revocarla
+  GET    /api/pg-databases/{id}/tables            → tablas y vistas (explorador)
+  GET    /api/pg-databases/{id}/tables/rows       → filas de una tabla (paginado)
+  POST   /api/pg-databases/{id}/query             → ejecutar SQL como el dueño de la base
   POST   /api/pg-databases/{id}/suspend    → cortar el acceso (admin/reseller)
   POST   /api/pg-databases/{id}/unsuspend
   DELETE /api/pg-databases/{id}            → borrar base y usuario
@@ -466,3 +469,56 @@ def pg_remote_remove(db_id: int, ip: str, request: Request, db: Session = Depend
     log_audit(db, user=current_user, category="pgsql", action="remote-remove", target=f"{r.db_name} {ip}",
               request=request, success=True)
     return {"status": "success", "message": f"IP {ip} revocada."}
+
+
+# ── Explorador: ver tablas y ejecutar consultas ──────────────────────────────
+# Sustituye a una herramienta web tipo phpMyAdmin sin instalar nada: todo pasa
+# por la sesión del panel y se ejecuta como el rol dueño (pg_clients.run_query).
+class PgQueryIn(BaseModel):
+    sql: str = Field(..., max_length=100_000)
+
+
+def _explorer_ctx(db_id: int, db: Session, user: User) -> ClientPgDatabase:
+    _require_enabled()
+    return _get_managed(db_id, db, user)
+
+
+@router.get("/pg-databases/{db_id}/tables")
+def pg_tables(db_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    from scripts import pg_clients
+    r = _explorer_ctx(db_id, db, current_user)
+    try:
+        return {"status": "success", "data": pg_clients.list_tables(r.db_name, r.db_user)}
+    except pg_clients.PgError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+
+@router.get("/pg-databases/{db_id}/tables/rows")
+def pg_table_rows(db_id: int, table: str, schema: str = "public", offset: int = 0, limit: int = 100,
+                  db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    from scripts import pg_clients
+    r = _explorer_ctx(db_id, db, current_user)
+    try:
+        return {"status": "success", "data": pg_clients.table_rows(r.db_name, r.db_user, schema, table, offset, limit)}
+    except pg_clients.PgError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+
+@router.post("/pg-databases/{db_id}/query")
+def pg_query(db_id: int, payload: PgQueryIn, request: Request, db: Session = Depends(get_db),
+             current_user: User = Depends(get_current_user)):
+    """Ejecuta SQL en la base como su usuario dueño. Los cambios son reales."""
+    from scripts import pg_clients
+    from api.utils.security_audit import log_audit
+    r = _explorer_ctx(db_id, db, current_user)
+    try:
+        res = pg_clients.run_query(r.db_name, r.db_user, payload.sql)
+    except pg_clients.PgError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    # Rastro de lo ejecutado (sin resultados). Una orden con contraseña no se guarda.
+    low = payload.sql.lower()
+    shown = "[consulta con contraseña omitida]" if "password" in low else " ".join(payload.sql.split())[:400]
+    log_audit(db, user=current_user, category="pgsql-sql", action="query", target=r.db_name,
+              after={"sql": shown, "status": res.get("status"), "rows": res.get("row_count")},
+              request=request, success=not res.get("error"), error=(res.get("error") or None))
+    return {"status": "success", "data": res}
