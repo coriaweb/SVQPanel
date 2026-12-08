@@ -31,6 +31,27 @@ def test_vhost_app_con_estaticos():
     assert "root /home/user1/web/ej.com/public_html;" not in cfg
 
 
+def test_vhost_app_cachea_los_estaticos_del_disco():
+    """Los estáticos servidos desde disco llevan caducidad; lo que genera la app, no."""
+    cfg = _vhost(app_proxy={"port": 21007, "static_root": "/home/user1/web/ej.com/public_html/public"})
+    cabecera, resto = cfg.split("location ~* ^(?!.*/\\.).+\\.(?:css|js|", 1)[1].split("{", 1)
+    bloque = resto.split("}", 1)[0]
+    assert "expires 30d;" in bloque
+    # Si el fichero no está en disco responde la app (y no hereda la caducidad)
+    assert "try_files $uri @svqapp;" in bloque
+    # Sin add_header: no pisa las cabeceras del server (seguridad, X-Robots-Tag…)
+    assert "add_header" not in bloque
+    # No cachea documentos que la app pueda generar
+    assert "woff2" in cabecera and "pdf" not in cabecera
+    # Va antes del `location /`
+    assert cfg.index("expires 30d;") < cfg.index("location / {")
+
+
+def test_vhost_app_sin_carpeta_publica_no_lleva_cache_de_estaticos():
+    cfg = _vhost(app_proxy={"port": 21001, "static_root": None})
+    assert "expires 30d;" not in cfg
+
+
 def test_vhost_app_sin_estaticos_todo_va_al_proceso():
     cfg = _vhost(app_proxy={"port": 21001, "static_root": None})
     assert "root /nonexistent;" in cfg

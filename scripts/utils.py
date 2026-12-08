@@ -1041,7 +1041,27 @@ def generate_nginx_config(
             "        proxy_read_timeout 300;\n"
         )
         if public_html != "/nonexistent":
+            # Caché de navegador para los estáticos que SÍ están en disco (CSS/JS de
+            # Vite, fuentes, imágenes): sin ella cada visita vuelve a pedirlos y
+            # Lighthouse marca «tiempos de vida de caché». Igual que en los vhosts
+            # PHP (30 días).
+            #  · Solo `expires` (emite Cache-Control: max-age), SIN `add_header`: un
+            #    add_header dentro del location anularía los heredados del server
+            #    (cabeceras de seguridad, X-Robots-Tag de las directivas del dominio).
+            #  · Si el fichero no existe la petición salta a @svqapp y allí manda la
+            #    config de @svqapp: una imagen que genera la app NO se cachea.
+            #  · `(?!.*/\.)`: las rutas con carpeta o fichero oculto (/.git/x.png) no
+            #    entran aquí y siguen cayendo en los bloqueos de más abajo.
+            #  · Sin pdf: en una aplicación suelen ser documentos generados.
+            app_static_cache = (
+                "    location ~* ^(?!.*/\\.).+\\.(?:css|js|mjs|jpg|jpeg|png|gif|ico|webp|avif|svg|woff|woff2|ttf|eot|otf|mp4|webm|ogg|mp3)$ {\n"
+                "        expires 30d;\n"
+                "        access_log off;\n"
+                f"{readonly_block}        try_files $uri @svqapp;\n"
+                "    }\n"
+            )
             app_block_http = (
+                app_static_cache +
                 f"    location / {{{rl_directive}\n"
                 f"{readonly_block}        try_files $uri @svqapp;\n"
                 f"    }}\n"

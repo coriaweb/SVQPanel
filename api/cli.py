@@ -2337,11 +2337,13 @@ def cmd_refresh_suspended_vhosts() -> int:
     return 0
 
 
-def cmd_regenerate_all_vhosts(php_version: str = None) -> int:
+def cmd_regenerate_all_vhosts(php_version: str = None, apps_only: bool = False) -> int:
     """Regenera el vhost de TODOS los dominios desde la BD (aplica cambios de la
     plantilla de vhost a dominios existentes). Idempotente.
     php_version: solo los de esa versión (p. ej. tras cambiar sus límites
     globales: el client_max_body_size de nginx parte de ellos).
+    apps_only: solo los dominios de tipo «Aplicación» (cambios que solo afectan
+    al vhost en modo proxy: no hace falta reescribir los de las webs PHP).
     """
     try:
         from api.models.database import SessionLocal, load_all_models
@@ -2368,6 +2370,11 @@ def cmd_regenerate_all_vhosts(php_version: str = None) -> int:
         if getattr(d, "mail_dns_only", False):
             skip += 1
             continue
+        if apps_only:
+            from scripts.app_manager import get_config as _app_config
+            _cfg = _app_config(d)
+            if not (_cfg.get("enabled") and _cfg.get("port")):
+                continue
         try:
             mgr.regenerate_vhost(
                 d.user.username, d.domain_name, d.php_version,
@@ -3163,6 +3170,8 @@ def main():
         help="Regenera el vhost de todos los dominios desde la BD")
     p_regen.add_argument("--php-version", default=None,
         help="Solo los dominios con esta versión de PHP")
+    p_regen.add_argument("--apps-only", action="store_true",
+        help="Solo los dominios de tipo Aplicación (vhost en modo proxy)")
     sub.add_parser("optimize_all_wp_cron",
         help="Optimiza el wp-cron de todos los WordPress (DISABLE_WP_CRON + cron sistema)")
     sub.add_parser("restagger_wp_cron",
@@ -3374,7 +3383,7 @@ def main():
     if args.cmd == "setup_cyrillic_protection":
         sys.exit(cmd_setup_cyrillic_protection())
     if args.cmd == "regenerate_all_vhosts":
-        sys.exit(cmd_regenerate_all_vhosts(args.php_version))
+        sys.exit(cmd_regenerate_all_vhosts(args.php_version, getattr(args, "apps_only", False)))
     if args.cmd == "optimize_all_wp_cron":
         sys.exit(cmd_optimize_all_wp_cron())
     if args.cmd == "restagger_wp_cron":
