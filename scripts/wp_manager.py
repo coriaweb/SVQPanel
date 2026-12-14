@@ -99,11 +99,35 @@ def detect_app(docroot: str, owner: str) -> Dict:
     if has("classes", "PrestaShopAutoload.php") or (has("app", "AppKernel.php") and has("config")):
         return {"app": "prestashop", "managed": False}
 
-    # ¿Hay algo de web (index.php / index.html no placeholder)?
-    entries = [e for e in os.listdir(docroot) if not e.startswith(".")]
+    # ¿Hay algo de web? La página de bienvenida que pone el panel al crear el
+    # dominio no cuenta: sin esto, todo dominio nuevo salía como "Aplicación
+    # detectada" y la UI escondía el instalador de apps.
+    entries = [e for e in os.listdir(docroot)
+               if not e.startswith(".")
+               and not (e == "index.html"
+                        and is_panel_welcome_page(os.path.join(docroot, e)))]
     if not entries:
         return {"app": "empty", "managed": False}
     return {"app": "unknown", "managed": False}
+
+
+# Textos fijos de la página de bienvenida de domain_manager.create_domain().
+# Se comprueba el contenido (no solo el nombre) para no dar por vacío un
+# index.html que haya subido el cliente.
+_WELCOME_MARKERS = ("¡Dominio configurado!", "Gestionado con SVQPanel")
+_WELCOME_MAX_BYTES = 16 * 1024
+
+
+def is_panel_welcome_page(path: str) -> bool:
+    """True si `path` es la página de bienvenida por defecto del panel."""
+    try:
+        if not os.path.isfile(path) or os.path.getsize(path) > _WELCOME_MAX_BYTES:
+            return False
+        with open(path, encoding="utf-8", errors="replace") as f:
+            content = f.read()
+    except OSError:
+        return False
+    return all(m in content for m in _WELCOME_MARKERS)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
