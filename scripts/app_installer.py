@@ -350,15 +350,25 @@ class AppInstaller:
 
         locale = _normalize_wp_locale(locale)
 
-        db = self._create_db(owner, "wp")
-
         # Descargar el core en el idioma elegido (--locale baja los paquetes de
-        # traducción del core ya en la descarga; por defecto es_ES).
+        # traducción del core ya en la descarga; por defecto es_ES). Va ANTES
+        # de crear la BD: si la descarga falla no queda una BD huérfana.
         rc, _, err = _run([WPCLI_PATH, "core", "download",
                            "--path=" + docroot, "--locale=" + locale],
                           as_user=owner)
+        if rc != 0 and locale != "en_US" and "locale" in (err or "").lower():
+            # Justo tras publicarse una versión nueva, wordpress.org tarda días
+            # en tener el paquete ya traducido («The requested locale (es_ES)
+            # was not found», visto con WP 7.2). Se baja en inglés y el paso
+            # `language core install` de más abajo pone el idioma, porque la
+            # traducción suelta sí suele estar.
+            logger.warning("WP sin paquete %s; se descarga en_US y se traduce después", locale)
+            rc, _, err = _run([WPCLI_PATH, "core", "download",
+                               "--path=" + docroot], as_user=owner)
         if rc != 0:
             raise RuntimeError(f"wp core download falló: {err}")
+
+        db = self._create_db(owner, "wp")
 
         # wp-config.php
         rc, _, err = _run([
