@@ -270,26 +270,38 @@ class MySQLTuner:
             pass
         return 0
 
-    def get_innodb_dataset_bytes(self) -> int:
-        """
-        Tamaño real de los datos+índices InnoDB (de information_schema). Sirve
-        para no recomendar un buffer pool mayor que el dataset: cachear más de
-        lo que hay es desperdiciar RAM.
-        Devuelve 0 si no se puede determinar.
-        """
-        sql = ("SELECT IFNULL(SUM(data_length + index_length),0) "
-               "FROM information_schema.tables WHERE engine='InnoDB'")
-        binary = self._binary()
-        cmd = [binary, f"--host={self.host}", f"--user={self.user}",
+    # Tamaño InnoDB desde las estadísticas persistentes: una tabla pequeña que
+    # ya tiene, en páginas, lo mismo de lo que information_schema saca
+    # data_length/index_length. Sumar information_schema.tables obliga a
+    # MariaDB a abrir la definición de CADA tabla: con 5.298 tablas (.223)
+    # tardaba 11,8 s frente a 0,1 s, y la diferencia en el total fue del 0,3 %.
+    _DATASET_SQL_FAST = ("SELECT IFNULL(SUM(clustered_index_size + sum_of_other_index_sizes),0)"
+                         " * @@innodb_page_size FROM mysql.innodb_table_stats")
+    _DATASET_SQL_SLOW = ("SELECT IFNULL(SUM(data_length + index_length),0) "
+                         "FROM information_schema.tables WHERE engine='InnoDB'")
+
+    def _query_int(self, sql: str) -> int:
+        cmd = [self._binary(), f"--host={self.host}", f"--user={self.user}",
                f"--password={self.password}", "--silent", "--skip-column-names",
                "--execute", sql]
         try:
             r = subprocess.run(cmd, capture_output=True, text=True, timeout=30, env=_SYS_ENV)
             if r.returncode == 0:
-                return int((r.stdout or "0").strip() or 0)
+                return int(float((r.stdout or "0").strip() or 0))
         except (subprocess.SubprocessError, ValueError):
             pass
         return 0
+
+    def get_innodb_dataset_bytes(self) -> int:
+        """
+        Tamaño de los datos+índices InnoDB. Sirve para no recomendar un buffer
+        pool mayor que el dataset: cachear más de lo que hay es desperdiciar RAM.
+        Primero las estadísticas persistentes (rápido); si no se pueden leer
+        (permisos, stats desactivadas) cae a information_schema (lento con
+        miles de tablas). Devuelve 0 si no se puede determinar.
+        """
+        return (self._query_int(self._DATASET_SQL_FAST)
+                or self._query_int(self._DATASET_SQL_SLOW))
 
 
 # ─────────────────────────────────────────────────────────────────────────────
