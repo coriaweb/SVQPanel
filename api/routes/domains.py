@@ -2237,7 +2237,7 @@ async def get_domain_disk(
 # ─────────────────────────────────────────────────────────────────────────────
 
 @router.get("/domains/{domain_id}/stats")
-async def domain_stats(
+def domain_stats(
     domain_id:    int,
     current_user: User = Depends(require_auth),
     db:           Session = Depends(get_db),
@@ -2246,6 +2246,11 @@ async def domain_stats(
 
     Devuelve un HTML autocontenido (el frontend lo embebe en un iframe). El
     temporal se borra tras el envío.
+
+    `def` y no `async def` a propósito: GoAccess tarda hasta 60 s con logs
+    grandes y, dentro de una corrutina, bloqueaba el event loop del único
+    worker (el panel entero sin responder). Como `def`, FastAPI lo ejecuta en
+    su pool de hilos.
     """
     domain = _get_owned_domain(domain_id, db, current_user)
     if not domain:
