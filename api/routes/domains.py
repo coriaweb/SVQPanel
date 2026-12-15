@@ -286,13 +286,22 @@ def create_domain(
                         db.add(DnsRecord(zone_id=zone.id, **r))
                     db.commit()
 
+                    # Publicar la zona: al CLUSTER si lo hay (ns1 → ns2), si no
+                    # al BIND local. Antes aquí solo se recargaba el BIND local,
+                    # así que con cluster la zona nunca llegaba a los NS
+                    # públicos y el dominio no resolvía (REFUSED en nssvq1/2,
+                    # SERVFAIL en los resolvers: liberadictsevilla.es, .223).
+                    from api.routes.dns import _sync_zone_to_bind
                     try:
-                        all_zones = [z.domain_name for z in db.query(DnsZone).filter(DnsZone.is_active == True).all()]
-                        DNSManager().reload_zone(domain.domain_name, all_zones)
+                        _sync_zone_to_bind(zone, db)
                     except PermissionError:
                         pass
-            except Exception:
-                pass  # DNS no bloquea la creación del dominio
+            except Exception as e:
+                # DNS no bloquea la creación del dominio, pero que quede rastro:
+                # un fallo aquí deja el dominio sin resolver.
+                import logging as _logging
+                _logging.getLogger(__name__).error(
+                    f"{domain.domain_name}: no se pudo crear/publicar su zona DNS: {e}")
 
         # Crear dominio de correo si se solicitó y el módulo está activo
         if domain.mail_enabled:

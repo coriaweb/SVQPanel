@@ -2074,6 +2074,19 @@ def _mark_subdomain(db, d, parent_name: str, owner, server_ipv6: Optional[str], 
 # ─────────────────────────────────────────────────────────────────────────────
 # Importación de DNS (zona + registros aprobados)
 # ─────────────────────────────────────────────────────────────────────────────
+def _publish_zone(zone, db, domain: str, report: "ImportReport") -> None:
+    """Publica la zona igual que la vista DNS: cluster (ns1 → ns2) si lo hay,
+    si no BIND local. Un fallo se apunta en el informe en vez de perderse: la
+    zona queda en la BD y se puede reenviar con «Regenerar» en la vista DNS."""
+    from api.routes.dns import _sync_zone_to_bind
+    try:
+        _sync_zone_to_bind(zone, db)
+    except PermissionError:
+        pass
+    except Exception as e:
+        report.fail("dns", domain, f"zona creada pero NO publicada en los DNS: {e}")
+
+
 def import_dns(backup: "HestiaBackup", zoneinfo: Dict, owner, db, report: ImportReport,
                approved_records: Optional[List[Dict]] = None,
                server_ipv4: Optional[str] = None, server_ipv6: Optional[str] = None):
@@ -2181,12 +2194,11 @@ def import_dns(backup: "HestiaBackup", zoneinfo: Dict, owner, db, report: Import
             continue
     db.commit()
 
-    # Reescribir la zona en BIND con los registros aprobados, si es posible.
-    try:
-        all_zones = [z.domain_name for z in db.query(DnsZone).filter(DnsZone.is_active == True).all()]
-        mgr.reload_zone(domain, all_zones)
-    except Exception:
-        pass
+    # Publicar la zona con los registros aprobados: al cluster si lo hay, si no
+    # al BIND local. Antes solo se recargaba el BIND local y, con cluster, la
+    # zona no llegaba a los NS públicos (solo de rebote, si luego se tocaba el
+    # SPF del correo).
+    _publish_zone(zone, db, domain, report)
 
     # SPF: añadir la IPv6 por la que SALE el correo de este servidor. El SPF del
     # backup solo trae la IP vieja reescrita (ip4:) y con `-all` el correo que
@@ -2770,10 +2782,5 @@ def _ensure_default_zone(domain: str, owner, db, report, server_ipv4, server_ipv
                                      server_ipv6=server_ipv6):
         db.add(DnsRecord(zone_id=zone.id, **r))
     db.commit()
-    try:
-        all_zones = [z.domain_name for z in
-                     db.query(DnsZone).filter(DnsZone.is_active == True).all()]  # noqa: E712
-        mgr.reload_zone(domain, all_zones)
-    except Exception:
-        pass
+    _publish_zone(zone, db, domain, report)
     report.ok("dns", domain, "zona por defecto creada")
