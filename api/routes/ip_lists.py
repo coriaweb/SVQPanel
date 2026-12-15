@@ -122,7 +122,7 @@ def _schedule_apply():
 # CRUD
 # ─────────────────────────────────────────────────────────────────────────────
 @router.get("/firewall/ip-lists", response_model=List[IpListResponse])
-async def list_iplists(db: Session = Depends(get_db), _: dict = Depends(require_admin)):
+def list_iplists(db: Session = Depends(get_db), _: dict = Depends(require_admin)):
     return db.query(IpList).order_by(IpList.created_at.desc()).all()
 
 
@@ -131,7 +131,7 @@ async def list_iplists(db: Session = Depends(get_db), _: dict = Depends(require_
     response_model=IpListResponse,
     status_code=status.HTTP_201_CREATED,
 )
-async def create_iplist(
+def create_iplist(
     payload: IpListCreate,
     request: Request,
     db:      Session = Depends(get_db),
@@ -161,7 +161,7 @@ async def create_iplist(
 
 
 @router.put("/firewall/ip-lists/{iplist_id}", response_model=IpListResponse)
-async def update_iplist(
+def update_iplist(
     iplist_id: int,
     payload:   IpListUpdate,
     request:   Request,
@@ -197,7 +197,7 @@ async def update_iplist(
 
 
 @router.delete("/firewall/ip-lists/{iplist_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_iplist(
+def delete_iplist(
     iplist_id: int,
     request:   Request,
     db:        Session = Depends(get_db),
@@ -221,7 +221,7 @@ async def delete_iplist(
 # Refresh / preview
 # ─────────────────────────────────────────────────────────────────────────────
 @router.post("/firewall/ip-lists/{iplist_id}/refresh")
-async def refresh_iplist(
+def refresh_iplist(
     iplist_id: int,
     request:   Request,
     db:        Session = Depends(get_db),
@@ -249,7 +249,7 @@ async def refresh_iplist(
 
 
 @router.get("/firewall/ip-lists/{iplist_id}/preview")
-async def preview_iplist(
+def preview_iplist(
     iplist_id: int,
     limit:     int = 50,
     db:        Session = Depends(get_db),
@@ -313,7 +313,7 @@ from api.utils import country_blocklist as geo
 
 
 @router.get("/firewall/geo/catalog")
-async def geo_catalog(db: Session = Depends(get_db), _: dict = Depends(require_admin)):
+def geo_catalog(db: Session = Depends(get_db), _: dict = Depends(require_admin)):
     """
     Catálogo de países bloqueables + cuáles están ya activos. La UI lo usa para
     mostrar los países con un toggle de "bloquear/desbloquear" por país.
@@ -333,7 +333,7 @@ async def geo_catalog(db: Session = Depends(get_db), _: dict = Depends(require_a
 
 
 @router.post("/firewall/geo/{cc}/block")
-async def geo_block(
+def geo_block(
     cc: str,
     request: Request,
     db:   Session = Depends(get_db),
@@ -384,7 +384,7 @@ async def geo_block(
 
 
 @router.post("/firewall/geo/{cc}/unblock")
-async def geo_unblock(
+def geo_unblock(
     cc: str,
     request: Request,
     db:   Session = Depends(get_db),
@@ -407,7 +407,7 @@ async def geo_unblock(
 
 
 @router.get("/firewall/geo/apply-status")
-async def geo_apply_status(_: dict = Depends(require_admin)):
+def geo_apply_status(_: dict = Depends(require_admin)):
     """Estado de la aplicación a nftables en background (para que la UI muestre
     'aplicando…' y avise cuando termina o si hubo error).
 

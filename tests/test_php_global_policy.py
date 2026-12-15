@@ -142,7 +142,6 @@ def test_nginx_hereda_el_global_de_la_version(monkeypatch):
 
 
 def test_endpoint_limites(monkeypatch):
-    import asyncio
     from types import SimpleNamespace
     from fastapi import HTTPException
     from api.routes import php as R
@@ -160,8 +159,8 @@ def test_endpoint_limites(monkeypatch):
         id=1, domain_name="a.com", php_ini_overrides='{"memory_limit": "1G"}')])
     monkeypatch.setattr(R, "_regen_vhosts_async", lambda v: regen.append(v) or True)
     req = SimpleNamespace(headers={}, client=None)
-    run = lambda body: asyncio.run(R.set_php_global_limits("8.3", R.PHPLimitsUpdate(limits=body),
-                                                           req, current_user=None, db=None))
+    run = lambda body: R.set_php_global_limits("8.3", R.PHPLimitsUpdate(limits=body),
+                                               req, current_user=None, db=None)
     # POST menor que la subida → 400 y no se escribe nada
     try:
         run({"upload_max_filesize": "512M"})

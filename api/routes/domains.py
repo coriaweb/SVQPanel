@@ -90,7 +90,7 @@ def _get_reserved_domains():
 
 
 @router.post("/domains", response_model=DomainResponse, status_code=status.HTTP_201_CREATED)
-async def create_domain(
+def create_domain(
     domain: DomainCreate,
     current_user: User = Depends(require_auth),
     db: Session = Depends(get_db)
@@ -371,7 +371,7 @@ async def create_domain(
 
 
 @router.get("/domains", response_model=list[DomainResponse])
-async def list_domains(
+def list_domains(
     user_id: int = Query(None),
     skip: int = 0,
     limit: int = 1000,
@@ -409,7 +409,7 @@ async def list_domains(
 
 
 @router.get("/domains/wp-protection-overview")
-async def get_wp_protection_overview(
+def get_wp_protection_overview(
     current_user: User = Depends(require_admin),
     db:           Session = Depends(get_db),
 ):
@@ -458,7 +458,7 @@ async def get_wp_protection_overview(
 
 
 @router.get("/domains/wp-attack-alerts")
-async def get_wp_attack_alerts(
+def get_wp_attack_alerts(
     current_user: User = Depends(require_auth),
     db:           Session = Depends(get_db),
 ):
@@ -527,7 +527,7 @@ async def get_wp_attack_alerts(
 
 
 @router.get("/domains/{domain_id}", response_model=DomainResponse)
-async def get_domain(
+def get_domain(
     domain_id: int,
     current_user: User = Depends(require_auth),
     db: Session = Depends(get_db)
@@ -559,7 +559,7 @@ async def get_domain(
 
 
 @router.put("/domains/{domain_id}", response_model=DomainResponse)
-async def update_domain(
+def update_domain(
     domain_id: int,
     domain_update: DomainUpdate,
     current_user: User = Depends(require_auth),
@@ -877,7 +877,7 @@ async def update_domain(
 
 
 @router.delete("/domains/{domain_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_domain(
+def delete_domain(
     domain_id: int,
     current_user: User = Depends(require_auth),
     db: Session = Depends(get_db)
@@ -997,7 +997,7 @@ def _check_access(current_user: User, domain: Domain, db: Session) -> None:
 
 
 @router.get("/domains/{domain_id}/logs")
-async def get_domain_logs(
+def get_domain_logs(
     domain_id:   int,
     log_type:    str = Query("access", pattern="^(access|error)$", alias="type"),
     lines:       int = Query(200, ge=1, le=5000),
@@ -1060,7 +1060,7 @@ async def get_domain_logs(
 
 
 @router.put("/domains/{domain_id}/cache")
-async def set_domain_cache(
+def set_domain_cache(
     domain_id:   int,
     payload:     dict,
     current_user: User = Depends(require_auth),
@@ -1124,7 +1124,7 @@ async def set_domain_cache(
 
 
 @router.put("/domains/{domain_id}/rate-limit")
-async def set_domain_rate_limit(
+def set_domain_rate_limit(
     domain_id:    int,
     payload:      dict,
     current_user: User = Depends(require_auth),
@@ -1198,7 +1198,7 @@ async def set_domain_rate_limit(
 
 
 @router.put("/domains/{domain_id}/bad-bots")
-async def set_domain_bad_bots(
+def set_domain_bad_bots(
     domain_id:    int,
     payload:      dict,
     current_user: User = Depends(require_auth),
@@ -1313,7 +1313,7 @@ def _regenerate_from_domain(domain: Domain, db: Session) -> None:
 
 
 @router.get("/domains/{domain_id}/wp-protection")
-async def get_domain_wp_protection(
+def get_domain_wp_protection(
     domain_id:    int,
     current_user: User = Depends(require_auth),
     db:           Session = Depends(get_db),
@@ -1352,7 +1352,7 @@ async def get_domain_wp_protection(
 
 
 @router.put("/domains/{domain_id}/wp-protection")
-async def set_domain_wp_protection(
+def set_domain_wp_protection(
     domain_id:    int,
     payload:      dict,
     current_user: User = Depends(require_auth),
@@ -1405,7 +1405,7 @@ async def set_domain_wp_protection(
 
 
 @router.post("/domains/{domain_id}/cache/purge")
-async def purge_domain_cache(
+def purge_domain_cache(
     domain_id:   int,
     current_user: User = Depends(require_auth),
     db:           Session = Depends(get_db),
@@ -1428,7 +1428,7 @@ async def purge_domain_cache(
 
 
 @router.get("/domains/{domain_id}/php-config")
-async def get_domain_php_config(
+def get_domain_php_config(
     domain_id:   int,
     current_user: User = Depends(require_auth),
     db:           Session = Depends(get_db),
@@ -1463,7 +1463,7 @@ async def get_domain_php_config(
 
 
 @router.put("/domains/{domain_id}/php-config")
-async def set_domain_php_config(
+def set_domain_php_config(
     domain_id:   int,
     payload:     dict,
     current_user: User = Depends(require_auth),
@@ -1558,7 +1558,7 @@ async def set_domain_php_config(
 # Tuning de recursos del pool PHP-FPM por dominio (Fase 21)
 # ─────────────────────────────────────────────────────────────────────────────
 @router.get("/domains/{domain_id}/fpm-config")
-async def get_domain_fpm_config(
+def get_domain_fpm_config(
     domain_id:    int,
     current_user: User = Depends(require_auth),
     db:           Session = Depends(get_db),
@@ -1589,7 +1589,7 @@ async def get_domain_fpm_config(
 
 
 @router.put("/domains/{domain_id}/fpm-config")
-async def set_domain_fpm_config(
+def set_domain_fpm_config(
     domain_id:    int,
     payload:      dict,
     current_user: User = Depends(require_auth),
@@ -1657,7 +1657,7 @@ async def set_domain_fpm_config(
 # Redis dedicado por dominio (caché de objetos)
 # ─────────────────────────────────────────────────────────────────────────────
 @router.get("/domains/{domain_id}/redis")
-async def get_domain_redis(
+def get_domain_redis(
     domain_id:    int,
     current_user: User = Depends(require_auth),
     db:           Session = Depends(get_db),
@@ -1684,7 +1684,7 @@ async def get_domain_redis(
 
 
 @router.put("/domains/{domain_id}/redis")
-async def set_domain_redis(
+def set_domain_redis(
     domain_id:    int,
     payload:      dict,
     current_user: User = Depends(require_auth),
@@ -1742,7 +1742,7 @@ async def set_domain_redis(
 
 
 @router.put("/domains/{domain_id}/php-hardening")
-async def set_domain_php_hardening(
+def set_domain_php_hardening(
     domain_id:    int,
     payload:      dict,
     current_user: User = Depends(require_auth),
@@ -1884,7 +1884,7 @@ class CanonicalRequest(BaseModel):
 
 
 @router.put("/domains/{domain_id}/canonical")
-async def update_canonical_domain(
+def update_canonical_domain(
     domain_id:    int,
     payload:      CanonicalRequest,
     current_user: User = Depends(require_auth),
@@ -1927,7 +1927,7 @@ _FORBIDDEN_APACHE = ("<virtualhost", "</virtualhost")
 
 
 @router.put("/domains/{domain_id}/custom-config")
-async def update_custom_config(
+def update_custom_config(
     domain_id:    int,
     payload:      CustomConfigRequest,
     current_user: User = Depends(require_admin),
@@ -2206,7 +2206,7 @@ def compute_domain_disk(domain, db: Session) -> dict:
 
 
 @router.get("/domains/{domain_id}/disk")
-async def get_domain_disk(
+def get_domain_disk(
     domain_id:   int,
     refresh:     bool = False,
     current_user: User = Depends(require_auth),
@@ -2331,7 +2331,7 @@ def domain_site_download_file(job_id: str, token: str):
 
 
 @router.post("/domains/{domain_id}/suspend")
-async def suspend_domain(
+def suspend_domain(
     domain_id:    int,
     current_user: User = Depends(require_auth),
     db:           Session = Depends(get_db),
@@ -2359,7 +2359,7 @@ async def suspend_domain(
 
 
 @router.post("/domains/{domain_id}/unsuspend")
-async def unsuspend_domain(
+def unsuspend_domain(
     domain_id:    int,
     current_user: User = Depends(require_auth),
     db:           Session = Depends(get_db),
@@ -2407,7 +2407,7 @@ class AppInstallRequest(BaseModel):
 
 
 @router.get("/apps/wordpress/locales")
-async def wordpress_locales(current_user: User = Depends(require_auth)):
+def wordpress_locales(current_user: User = Depends(require_auth)):
     """Idiomas disponibles para instalar WordPress (es_ES es el por defecto)."""
     from scripts.app_installer import WP_LOCALES, WP_DEFAULT_LOCALE
     return {
@@ -2417,7 +2417,7 @@ async def wordpress_locales(current_user: User = Depends(require_auth)):
 
 
 @router.post("/domains/{domain_id}/install-app")
-async def install_app(
+def install_app(
     domain_id:    int,
     payload:      AppInstallRequest,
     current_user: User = Depends(require_auth),
@@ -2663,7 +2663,7 @@ class WpActionRequest(BaseModel):
 
 
 @router.get("/domains/{domain_id}/app")
-async def get_domain_app(domain_id: int,
+def get_domain_app(domain_id: int,
                          current_user: User = Depends(require_auth),
                          db: Session = Depends(get_db)):
     """Detecta qué app hay instalada en el dominio (y si es gestionable)."""
@@ -2673,7 +2673,7 @@ async def get_domain_app(domain_id: int,
 
 
 @router.get("/domains/{domain_id}/wp/info")
-async def wp_get_info(domain_id: int,
+def wp_get_info(domain_id: int,
                       updates: bool = False,
                       current_user: User = Depends(require_auth),
                       db: Session = Depends(get_db)):
@@ -2690,7 +2690,7 @@ async def wp_get_info(domain_id: int,
 
 
 @router.get("/domains/{domain_id}/wp/updates")
-async def wp_get_updates(domain_id: int,
+def wp_get_updates(domain_id: int,
                          current_user: User = Depends(require_auth),
                          db: Session = Depends(get_db)):
     """Solo el resumen de actualizaciones pendientes (consulta la red)."""
@@ -2709,7 +2709,7 @@ async def wp_get_updates(domain_id: int,
 # caiga en las rutas genéricas (mismo motivo que /wp/cli).
 # ─────────────────────────────────────────────────────────────────────────────
 @router.get("/domains/{domain_id}/wp/staging")
-async def wp_staging_status(domain_id: int,
+def wp_staging_status(domain_id: int,
                             current_user: User = Depends(require_auth),
                             db: Session = Depends(get_db)):
     """Estado del staging del dominio: si existe, sus datos y el job en curso."""
@@ -2719,7 +2719,7 @@ async def wp_staging_status(domain_id: int,
 
 
 @router.post("/domains/{domain_id}/wp/staging/{op}")
-async def wp_staging_op(domain_id: int, op: str,
+def wp_staging_op(domain_id: int, op: str,
                         background_tasks: BackgroundTasks,
                         request: Request,
                         current_user: User = Depends(require_auth),
@@ -2797,7 +2797,7 @@ async def wp_staging_op(domain_id: int, op: str,
 # /wp/staging y /wp/cli).
 # ─────────────────────────────────────────────────────────────────────────────
 @router.get("/domains/{domain_id}/wp/safe-update")
-async def wp_safe_update_status(domain_id: int,
+def wp_safe_update_status(domain_id: int,
                                 current_user: User = Depends(require_auth),
                                 db: Session = Depends(get_db)):
     """Estado: toggle de auto-update, job en curso e historial de ejecuciones."""
@@ -2807,7 +2807,7 @@ async def wp_safe_update_status(domain_id: int,
 
 
 @router.post("/domains/{domain_id}/wp/safe-update")
-async def wp_safe_update_run(domain_id: int,
+def wp_safe_update_run(domain_id: int,
                              background_tasks: BackgroundTasks,
                              request: Request,
                              current_user: User = Depends(require_auth),
@@ -2846,7 +2846,7 @@ class WpAutoUpdateRequest(BaseModel):
 
 
 @router.post("/domains/{domain_id}/wp/safe-update/auto")
-async def wp_safe_update_auto(domain_id: int,
+def wp_safe_update_auto(domain_id: int,
                               payload: WpAutoUpdateRequest,
                               request: Request,
                               current_user: User = Depends(require_auth),
@@ -2869,7 +2869,7 @@ async def wp_safe_update_auto(domain_id: int,
 
 
 @router.get("/domains/{domain_id}/wp/{kind}s")
-async def wp_list_items(domain_id: int, kind: str,
+def wp_list_items(domain_id: int, kind: str,
                         current_user: User = Depends(require_auth),
                         db: Session = Depends(get_db)):
     """Lista plugins o temas (kind = 'plugin' | 'theme')."""
@@ -2891,7 +2891,7 @@ class WpCliRequest(BaseModel):
 
 # OJO: declarado ANTES de /wp/{action} para que 'cli' no caiga en la ruta genérica.
 @router.post("/domains/{domain_id}/wp/cli")
-async def wp_cli_console(domain_id: int,
+def wp_cli_console(domain_id: int,
                          payload: WpCliRequest,
                          request: Request,
                          current_user: User = Depends(require_auth),
@@ -2923,7 +2923,7 @@ async def wp_cli_console(domain_id: int,
 
 
 @router.get("/domains/{domain_id}/wp/cli-history")
-async def wp_cli_history(domain_id: int,
+def wp_cli_history(domain_id: int,
                          limit: int = 30,
                          current_user: User = Depends(require_auth),
                          db: Session = Depends(get_db)):
@@ -2962,7 +2962,7 @@ async def wp_cli_history(domain_id: int,
 
 
 @router.post("/domains/{domain_id}/wp/{action}")
-async def wp_action(domain_id: int, action: str,
+def wp_action(domain_id: int, action: str,
                     payload: WpActionRequest,
                     current_user: User = Depends(require_auth),
                     db: Session = Depends(get_db)):

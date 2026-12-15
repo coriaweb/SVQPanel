@@ -95,7 +95,7 @@ def _domain_ssl_response(domain: Domain, ssl_manager: SSLManager) -> SSLResponse
 
 
 @router.get("/domains/{domain_id}/ssl", response_model=SSLResponse)
-async def get_ssl(
+def get_ssl(
     domain_id: int,
     current_user: User = Depends(require_auth),
     db: Session = Depends(get_db)
@@ -184,7 +184,7 @@ def toggle_ssl(
 # ─────────────────────────────────────────────────────────────────────────────
 
 @router.post("/domains/{domain_id}/ssl/issue", status_code=status.HTTP_202_ACCEPTED)
-async def start_ssl_issue(
+def start_ssl_issue(
     domain_id: int,
     body: SSLToggleRequest,
     background_tasks: BackgroundTasks,
@@ -221,7 +221,7 @@ async def start_ssl_issue(
 
 
 @router.get("/domains/{domain_id}/ssl/issue")
-async def get_ssl_issue_status(
+def get_ssl_issue_status(
     domain_id: int,
     current_user: User = Depends(require_auth),
     db: Session = Depends(get_db)

@@ -18,7 +18,7 @@ router = APIRouter()
 
 
 @router.get("/processes")
-async def list_processes(
+def list_processes(
     sort_by: str = Query("cpu", pattern="^(cpu|mem)$"),
     limit: int = Query(200, ge=10, le=500),
     current_user: User = Depends(require_admin),
@@ -28,7 +28,7 @@ async def list_processes(
 
 
 @router.delete("/processes/{pid}")
-async def kill_process(
+def kill_process(
     pid: int,
     force: bool = Query(False),
     current_user: User = Depends(require_admin),

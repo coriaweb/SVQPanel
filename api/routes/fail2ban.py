@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 # Jails
 # ─────────────────────────────────────────────────────────────────────────────
 @router.get("/fail2ban/status")
-async def f2b_overall_status(_: dict = Depends(require_admin)):
+def f2b_overall_status(_: dict = Depends(require_admin)):
     # list_jails() ya falla limpio si fail2ban no corre → evitamos el ping extra.
     jails = f2b.list_jails()
     return {
@@ -40,7 +40,7 @@ async def f2b_overall_status(_: dict = Depends(require_admin)):
 
 
 @router.get("/fail2ban/jails", response_model=List[JailStatus])
-async def list_jails(_: dict = Depends(require_admin)):
+def list_jails(_: dict = Depends(require_admin)):
     if not f2b.is_running():
         raise HTTPException(status_code=503, detail="fail2ban no está corriendo")
     out: List[JailStatus] = []
@@ -61,7 +61,7 @@ async def list_jails(_: dict = Depends(require_admin)):
 
 
 @router.post("/fail2ban/jails/{jail}/toggle")
-async def toggle_jail(
+def toggle_jail(
     jail:    str,
     enabled: bool,
     request: Request,
@@ -83,7 +83,7 @@ async def toggle_jail(
 # Banned IPs
 # ─────────────────────────────────────────────────────────────────────────────
 @router.get("/fail2ban/banned", response_model=List[BannedIpResponse])
-async def list_banned(_: dict = Depends(require_admin)):
+def list_banned(_: dict = Depends(require_admin)):
     """
     Junta las IPs baneadas vivas (consultando fail2ban-client) con las
     entradas BannedIp manuales activas en la BD.
@@ -110,7 +110,7 @@ async def list_banned(_: dict = Depends(require_admin)):
 
 
 @router.post("/fail2ban/unban")
-async def unban_ip(
+def unban_ip(
     payload: UnbanRequest,
     request: Request,
     db:      Session = Depends(get_db),
@@ -141,7 +141,7 @@ async def unban_ip(
 
 
 @router.post("/fail2ban/ban")
-async def manual_ban(
+def manual_ban(
     payload: ManualBanRequest,
     request: Request,
     db:      Session = Depends(get_db),
@@ -196,12 +196,12 @@ async def manual_ban(
 # Whitelist permanente (ignoreip)
 # ─────────────────────────────────────────────────────────────────────────────
 @router.get("/fail2ban/whitelist")
-async def get_whitelist(_: dict = Depends(require_admin)):
+def get_whitelist(_: dict = Depends(require_admin)):
     return {"ignoreip": f2b.get_ignoreip()}
 
 
 @router.post("/fail2ban/whitelist")
-async def add_whitelist(
+def add_whitelist(
     payload: WhitelistF2BRequest,
     request: Request,
     db:      Session = Depends(get_db),
@@ -218,7 +218,7 @@ async def add_whitelist(
 
 
 @router.delete("/fail2ban/whitelist/{ip}")
-async def remove_whitelist(
+def remove_whitelist(
     ip:      str,
     request: Request,
     db:      Session = Depends(get_db),

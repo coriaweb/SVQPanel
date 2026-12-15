@@ -133,13 +133,13 @@ class BrandingUpdate(BaseModel):
 
 
 @router.get("/branding")
-async def get_branding(db: Session = Depends(get_db)):
+def get_branding(db: Session = Depends(get_db)):
     """Marca activa del panel. PÚBLICO: el login lo carga antes de autenticar."""
     return _public_payload(get_or_create_settings(db))
 
 
 @router.get("/branding/logo")
-async def get_branding_logo(db: Session = Depends(get_db)):
+def get_branding_logo(db: Session = Depends(get_db)):
     """Logo personalizado (público). 404 si no hay."""
     s = get_or_create_settings(db)
     if not s.brand_logo or not branding_allowed(s):
@@ -148,7 +148,7 @@ async def get_branding_logo(db: Session = Depends(get_db)):
 
 
 @router.get("/branding/favicon")
-async def get_branding_favicon(db: Session = Depends(get_db)):
+def get_branding_favicon(db: Session = Depends(get_db)):
     """Favicon personalizado (público). 404 si no hay."""
     s = get_or_create_settings(db)
     if not s.brand_favicon or not branding_allowed(s):
@@ -157,7 +157,7 @@ async def get_branding_favicon(db: Session = Depends(get_db)):
 
 
 @router.put("/branding")
-async def update_branding(
+def update_branding(
     data: BrandingUpdate,
     current_user=Depends(require_admin),
     _lic=Depends(require_license),

@@ -1111,7 +1111,7 @@ def _seed_builtin_templates(engine):
 
 # Health check
 @app.get("/", tags=["Health"])
-async def root():
+def root():
     return {
         "status": "ok",
         "panel": PANEL_NAME,
@@ -1120,7 +1120,7 @@ async def root():
     }
 
 @app.get("/api/health", tags=["Health"])
-async def health_check(db: Session = Depends(get_db)):
+def health_check(db: Session = Depends(get_db)):
     """Health check con verificación de BD"""
     try:
         from sqlalchemy import text

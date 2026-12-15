@@ -18,13 +18,13 @@ router = APIRouter()
 
 
 @router.get("/mail-queue")
-async def get_mail_queue(current_user: User = Depends(require_admin)):
+def get_mail_queue(current_user: User = Depends(require_admin)):
     """[Admin] Lista los mensajes en la cola de Postfix."""
     return postfix_queue.list_queue()
 
 
 @router.post("/mail-queue/flush")
-async def flush_mail_queue(current_user: User = Depends(require_admin)):
+def flush_mail_queue(current_user: User = Depends(require_admin)):
     """[Admin] Reintenta la entrega de toda la cola."""
     ok, msg = postfix_queue.flush_queue()
     if not ok:
@@ -33,7 +33,7 @@ async def flush_mail_queue(current_user: User = Depends(require_admin)):
 
 
 @router.get("/mail-queue/{qid}")
-async def view_mail_message(qid: str, current_user: User = Depends(require_admin)):
+def view_mail_message(qid: str, current_user: User = Depends(require_admin)):
     """[Admin] Muestra el contenido de un mensaje en cola."""
     ok, content = postfix_queue.message_content(qid)
     if not ok:
@@ -42,7 +42,7 @@ async def view_mail_message(qid: str, current_user: User = Depends(require_admin
 
 
 @router.post("/mail-queue/{qid}/requeue")
-async def requeue_mail_message(qid: str, current_user: User = Depends(require_admin)):
+def requeue_mail_message(qid: str, current_user: User = Depends(require_admin)):
     """[Admin] Re-encola un mensaje (o ALL) para reintento inmediato."""
     ok, msg = postfix_queue.requeue_message(qid)
     if not ok:
@@ -51,7 +51,7 @@ async def requeue_mail_message(qid: str, current_user: User = Depends(require_ad
 
 
 @router.delete("/mail-queue/{qid}")
-async def delete_mail_message(qid: str, current_user: User = Depends(require_admin)):
+def delete_mail_message(qid: str, current_user: User = Depends(require_admin)):
     """[Admin] Borra un mensaje de la cola (qid='ALL' vacía toda la cola)."""
     ok, msg = postfix_queue.delete_message(qid)
     if not ok:

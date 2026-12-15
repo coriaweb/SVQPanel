@@ -84,7 +84,7 @@ def _to_response(db: Session, plan: Plan) -> PlanResponse:
 # CRUD
 # ─────────────────────────────────────────────────────────────────────────────
 @router.get("/plans", response_model=List[PlanResponse])
-async def list_plans(
+def list_plans(
     db:   Session = Depends(get_db),
     user: User    = Depends(get_current_user),
 ):
@@ -97,7 +97,7 @@ async def list_plans(
 
 
 @router.get("/plans/{plan_id}", response_model=PlanResponse)
-async def get_plan(
+def get_plan(
     plan_id: int,
     db:      Session = Depends(get_db),
     user:    User    = Depends(get_current_user),
@@ -112,7 +112,7 @@ async def get_plan(
 
 
 @router.post("/plans", response_model=PlanResponse)
-async def create_plan(
+def create_plan(
     payload: PlanCreate,
     request: Request,
     db:      Session = Depends(get_db),
@@ -172,7 +172,7 @@ async def create_plan(
 
 
 @router.put("/plans/{plan_id}", response_model=PlanResponse)
-async def update_plan(
+def update_plan(
     plan_id: int,
     payload: PlanUpdate,
     request: Request,
@@ -221,7 +221,7 @@ async def update_plan(
 
 
 @router.delete("/plans/{plan_id}")
-async def delete_plan(
+def delete_plan(
     plan_id: int,
     request: Request,
     db:      Session = Depends(get_db),
@@ -248,7 +248,7 @@ async def delete_plan(
 # Asignar plan a un usuario (snapshot)
 # ─────────────────────────────────────────────────────────────────────────────
 @router.post("/users/{user_id}/assign-plan/{plan_id}")
-async def assign_plan_to_user(
+def assign_plan_to_user(
     user_id: int,
     plan_id: int,
     request: Request,
@@ -294,7 +294,7 @@ async def assign_plan_to_user(
 
 
 @router.post("/users/{user_id}/unassign-plan")
-async def unassign_plan_from_user(
+def unassign_plan_from_user(
     user_id: int,
     request: Request,
     db:      Session = Depends(get_db),

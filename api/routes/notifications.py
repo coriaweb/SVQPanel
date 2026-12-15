@@ -18,7 +18,7 @@ router = APIRouter()
 
 
 @router.get("/notifications", response_model=list[NotificationResponse])
-async def list_notifications(
+def list_notifications(
     only_unread: bool = Query(False),
     limit: int = Query(50, ge=1, le=200),
     current_user: User = Depends(require_auth),
@@ -32,7 +32,7 @@ async def list_notifications(
 
 
 @router.get("/notifications/unread-count")
-async def unread_count(
+def unread_count(
     current_user: User = Depends(require_auth),
     db: Session = Depends(get_db),
 ):
@@ -49,7 +49,7 @@ async def unread_count(
 
 
 @router.post("/notifications/{notification_id}/read")
-async def mark_read(
+def mark_read(
     notification_id: int,
     current_user: User = Depends(require_auth),
     db: Session = Depends(get_db),
@@ -71,7 +71,7 @@ async def mark_read(
 
 
 @router.post("/notifications/read-all")
-async def mark_all_read(
+def mark_all_read(
     current_user: User = Depends(require_auth),
     db: Session = Depends(get_db),
 ):

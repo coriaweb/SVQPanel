@@ -264,7 +264,7 @@ def _zone_to_response(zone: DnsZone, records: list, can_edit: bool) -> DnsZoneRe
 # ──────────────────────── Zonas ──────────────────────────────────────────────
 
 @router.get("/dns", response_model=List[DnsZoneListItem])
-async def list_zones(
+def list_zones(
     current_user=Depends(require_auth),
     db: Session = Depends(get_db)
 ):
@@ -288,7 +288,7 @@ async def list_zones(
 
 
 @router.post("/dns", response_model=DnsZoneResponse, status_code=status.HTTP_201_CREATED)
-async def create_zone(
+def create_zone(
     data: DnsZoneCreate,
     current_user=Depends(require_auth),
     db: Session = Depends(get_db)
@@ -399,7 +399,7 @@ async def create_zone(
 # ── Nameservers del panel (Fase A) — rutas ESTÁTICAS antes que /dns/{zone_id} ──
 
 @router.get("/dns/nameservers")
-async def get_nameservers(current_user=Depends(require_auth), db: Session = Depends(get_db)):
+def get_nameservers(current_user=Depends(require_auth), db: Session = Depends(get_db)):
     """
     Nameservers efectivos del panel (settings → cluster → placeholder) + glue
     records sugeridos para registrar en el registrador del dominio padre.
@@ -462,7 +462,7 @@ def _regenerate_zone_records(zone, db, ns1, ns2):
 
 
 @router.post("/dns/regenerate-all")
-async def regenerate_all_zones(current_user=Depends(require_admin), db: Session = Depends(get_db)):
+def regenerate_all_zones(current_user=Depends(require_admin), db: Session = Depends(get_db)):
     """
     Regenera TODAS las zonas con los nameservers actuales del panel (actualiza
     SOA + registros NS) y las sincroniza. Útil tras configurar/cambiar los NS.
@@ -486,7 +486,7 @@ async def regenerate_all_zones(current_user=Depends(require_admin), db: Session 
 
 
 @router.get("/dns/{zone_id}", response_model=DnsZoneResponse)
-async def get_zone(
+def get_zone(
     zone_id: int,
     current_user=Depends(require_auth),
     db: Session = Depends(get_db)
@@ -506,7 +506,7 @@ async def get_zone(
 
 
 @router.put("/dns/{zone_id}", response_model=DnsZoneResponse)
-async def update_zone(
+def update_zone(
     zone_id: int,
     data: DnsZoneUpdate,
     current_user=Depends(require_auth),
@@ -567,7 +567,7 @@ async def update_zone(
 
 
 @router.post("/dns/{zone_id}/regenerate", response_model=DnsZoneResponse)
-async def regenerate_zone(
+def regenerate_zone(
     zone_id: int,
     current_user=Depends(require_auth),
     db: Session = Depends(get_db)
@@ -596,7 +596,7 @@ async def regenerate_zone(
 
 
 @router.delete("/dns/{zone_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_zone(
+def delete_zone(
     zone_id: int,
     current_user=Depends(require_auth),
     db: Session = Depends(get_db)
@@ -714,7 +714,7 @@ def remove_alias_zone_if_untouched(db: Session, domain: Domain, alias_name: str)
 # ──────────────────────── Registros ──────────────────────────────────────────
 
 @router.get("/dns/{zone_id}/records", response_model=List[DnsRecordResponse])
-async def list_records(
+def list_records(
     zone_id: int,
     current_user=Depends(require_auth),
     db: Session = Depends(get_db)
@@ -763,7 +763,7 @@ def normalize_hostname_content(record_type: str, content: str) -> str:
 
 
 @router.post("/dns/{zone_id}/records", response_model=DnsRecordResponse, status_code=status.HTTP_201_CREATED)
-async def add_record(
+def add_record(
     zone_id: int,
     data: DnsRecordCreate,
     current_user=Depends(require_auth),
@@ -806,7 +806,7 @@ async def add_record(
 
 
 @router.put("/dns/{zone_id}/records/{record_id}", response_model=DnsRecordResponse)
-async def update_record(
+def update_record(
     zone_id: int,
     record_id: int,
     data: DnsRecordUpdate,
@@ -854,7 +854,7 @@ async def update_record(
 
 
 @router.delete("/dns/{zone_id}/records/{record_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_record(
+def delete_record(
     zone_id: int,
     record_id: int,
     current_user=Depends(require_auth),
@@ -883,7 +883,7 @@ async def delete_record(
 # ──────────────────────── DNSSEC (por zona, requiere cluster) ─────────────────
 
 @router.get("/dns/{zone_id}/dnssec")
-async def get_dnssec(
+def get_dnssec(
     zone_id: int,
     current_user=Depends(require_auth),
     db: Session = Depends(get_db),
@@ -924,7 +924,7 @@ async def get_dnssec(
 
 
 @router.post("/dns/{zone_id}/dnssec")
-async def set_dnssec(
+def set_dnssec(
     zone_id: int,
     enabled: bool = True,
     current_user=Depends(require_auth),

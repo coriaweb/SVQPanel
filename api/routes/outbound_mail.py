@@ -17,6 +17,6 @@ router = APIRouter()
 
 
 @router.get("/outbound-mail")
-async def get_outbound_mail(current_user: User = Depends(require_admin)):
+def get_outbound_mail(current_user: User = Depends(require_admin)):
     """[Admin] Resumen del correo saliente NO autenticado por usuario de sistema."""
     return outbound_mail.summary()

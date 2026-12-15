@@ -141,14 +141,14 @@ def _status_payload(dom: Domain, db: Session) -> dict:
 
 
 @router.get("/git/domains/{domain_id}")
-async def git_status(domain_id: int, current_user: User = Depends(require_auth),
+def git_status(domain_id: int, current_user: User = Depends(require_auth),
                      db: Session = Depends(get_db)):
     dom = _get_owned_domain(domain_id, db, current_user)
     return {"status": "success", "data": _status_payload(dom, db)}
 
 
 @router.post("/git/domains/{domain_id}/deploy-key")
-async def git_gen_deploy_key(domain_id: int, current_user: User = Depends(require_auth),
+def git_gen_deploy_key(domain_id: int, current_user: User = Depends(require_auth),
                              db: Session = Depends(get_db)):
     dom = _get_owned_domain(domain_id, db, current_user)
     owner = _owner(dom, db)
@@ -164,7 +164,7 @@ async def git_gen_deploy_key(domain_id: int, current_user: User = Depends(requir
 
 
 @router.post("/git/domains/{domain_id}/setup")
-async def git_setup(domain_id: int, data: GitSetupRequest,
+def git_setup(domain_id: int, data: GitSetupRequest,
                     current_user: User = Depends(require_auth),
                     db: Session = Depends(get_db)):
     dom = _get_owned_domain(domain_id, db, current_user)
@@ -205,7 +205,7 @@ async def git_setup(domain_id: int, data: GitSetupRequest,
 
 
 @router.put("/git/domains/{domain_id}")
-async def git_update(domain_id: int, data: GitUpdateRequest,
+def git_update(domain_id: int, data: GitUpdateRequest,
                      current_user: User = Depends(require_auth),
                      db: Session = Depends(get_db)):
     dom = _get_owned_domain(domain_id, db, current_user)
@@ -231,7 +231,7 @@ async def git_update(domain_id: int, data: GitUpdateRequest,
 
 
 @router.post("/git/domains/{domain_id}/deploy")
-async def git_deploy(domain_id: int, current_user: User = Depends(require_auth),
+def git_deploy(domain_id: int, current_user: User = Depends(require_auth),
                      db: Session = Depends(get_db)):
     dom = _get_owned_domain(domain_id, db, current_user)
     if not dom.git_enabled:
@@ -258,7 +258,7 @@ async def git_deploy(domain_id: int, current_user: User = Depends(require_auth),
 
 
 @router.post("/git/domains/{domain_id}/rollback")
-async def git_rollback(domain_id: int, data: GitRollbackRequest,
+def git_rollback(domain_id: int, data: GitRollbackRequest,
                        current_user: User = Depends(require_auth),
                        db: Session = Depends(get_db)):
     dom = _get_owned_domain(domain_id, db, current_user)
@@ -283,7 +283,7 @@ async def git_rollback(domain_id: int, data: GitRollbackRequest,
 
 
 @router.get("/git/domains/{domain_id}/deployments")
-async def git_deployments(domain_id: int, current_user: User = Depends(require_auth),
+def git_deployments(domain_id: int, current_user: User = Depends(require_auth),
                           db: Session = Depends(get_db)):
     dom = _get_owned_domain(domain_id, db, current_user)
     rows = (db.query(GitDeployment)
@@ -301,7 +301,7 @@ async def git_deployments(domain_id: int, current_user: User = Depends(require_a
 
 
 @router.delete("/git/domains/{domain_id}")
-async def git_disable(domain_id: int, current_user: User = Depends(require_auth),
+def git_disable(domain_id: int, current_user: User = Depends(require_auth),
                       db: Session = Depends(get_db)):
     dom = _get_owned_domain(domain_id, db, current_user)
     owner = _owner(dom, db)

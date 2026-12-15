@@ -114,7 +114,7 @@ def host_fingerprints(ssh_dir: str = "/etc/ssh") -> list:
 # Estado
 # ─────────────────────────────────────────────────────────────────────────────
 @router.get("/users/{user_id}/sftp")
-async def get_sftp_status(
+def get_sftp_status(
     user_id: int,
     db:      Session = Depends(get_db),
     actor:   User    = Depends(get_current_user),
@@ -139,7 +139,7 @@ async def get_sftp_status(
 # Enable / disable
 # ─────────────────────────────────────────────────────────────────────────────
 @router.post("/users/{user_id}/sftp/enable")
-async def set_sftp_enabled(
+def set_sftp_enabled(
     user_id: int,
     payload: SftpEnableRequest,
     request: Request,
@@ -177,7 +177,7 @@ async def set_sftp_enabled(
 # Password (Linux account)
 # ─────────────────────────────────────────────────────────────────────────────
 @router.put("/users/{user_id}/sftp/password")
-async def set_sftp_password(
+def set_sftp_password(
     user_id: int,
     payload: SftpPasswordRequest,
     request: Request,
@@ -203,7 +203,7 @@ async def set_sftp_password(
 # SSH keys
 # ─────────────────────────────────────────────────────────────────────────────
 @router.get("/users/{user_id}/sftp/keys")
-async def list_keys(
+def list_keys(
     user_id: int,
     db:      Session = Depends(get_db),
     actor:   User    = Depends(get_current_user),
@@ -213,7 +213,7 @@ async def list_keys(
 
 
 @router.post("/users/{user_id}/sftp/keys")
-async def add_key(
+def add_key(
     user_id: int,
     payload: SshKeyAddRequest,
     request: Request,
@@ -235,7 +235,7 @@ async def add_key(
 
 
 @router.delete("/users/{user_id}/sftp/keys/{fingerprint:path}")
-async def delete_key(
+def delete_key(
     user_id:     int,
     fingerprint: str,
     request:     Request,
@@ -268,7 +268,7 @@ def _account_or_404(db: Session, owner: User, account_id: int) -> SftpAccount:
 
 
 @router.get("/users/{user_id}/sftp/folders")
-async def list_target_folders(
+def list_target_folders(
     user_id: int,
     db:      Session = Depends(get_db),
     actor:   User    = Depends(get_current_user),
@@ -310,7 +310,7 @@ async def list_target_folders(
 
 
 @router.get("/users/{user_id}/sftp/accounts")
-async def list_sftp_accounts(
+def list_sftp_accounts(
     user_id: int,
     db:      Session = Depends(get_db),
     actor:   User    = Depends(get_current_user),
@@ -490,7 +490,7 @@ def set_sftp_account_read_only(
 
 
 @router.put("/users/{user_id}/sftp/accounts/{account_id}/password")
-async def set_sftp_account_password(
+def set_sftp_account_password(
     user_id:    int,
     account_id: int,
     payload:    SftpPasswordRequest,
@@ -514,7 +514,7 @@ async def set_sftp_account_password(
 
 
 @router.post("/users/{user_id}/sftp/accounts/{account_id}/keys")
-async def add_sftp_account_key(
+def add_sftp_account_key(
     user_id:    int,
     account_id: int,
     payload:    SshKeyAddRequest,
@@ -535,7 +535,7 @@ async def add_sftp_account_key(
 
 
 @router.delete("/users/{user_id}/sftp/accounts/{account_id}/keys/{fingerprint:path}")
-async def delete_sftp_account_key(
+def delete_sftp_account_key(
     user_id:     int,
     account_id:  int,
     fingerprint: str,

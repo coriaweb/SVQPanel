@@ -60,7 +60,7 @@ def count_used_ipv6(db: Session, ipv6_range: str) -> int:
 
 
 @router.get("/settings", response_model=SettingsResponse)
-async def get_settings(
+def get_settings(
     current_user=Depends(require_admin),
     db: Session = Depends(get_db)
 ):
@@ -92,7 +92,7 @@ async def get_settings(
 
 
 @router.get("/settings/password-policy")
-async def get_password_policy(
+def get_password_policy(
     current_user=Depends(require_auth),
     db: Session = Depends(get_db),
 ):
@@ -104,7 +104,7 @@ async def get_password_policy(
 
 
 @router.post("/settings/generate-password")
-async def generate_password_endpoint(
+def generate_password_endpoint(
     current_user=Depends(require_auth),
     db: Session = Depends(get_db),
 ):
@@ -116,7 +116,7 @@ async def generate_password_endpoint(
 
 
 @router.put("/settings", response_model=SettingsResponse)
-async def update_settings(
+def update_settings(
     data: SettingsUpdate,
     current_user=Depends(require_admin),
     db: Session = Depends(get_db)
@@ -144,7 +144,7 @@ async def update_settings(
 
 
 @router.get("/settings/next-ipv6")
-async def get_next_ipv6(
+def get_next_ipv6(
     exclude: str = None,
     count: int = 1,
     current_user=Depends(require_auth),
@@ -219,7 +219,7 @@ async def get_next_ipv6(
 
 
 @router.post("/settings/assign-panel-ipv6")
-async def assign_panel_ipv6(
+def assign_panel_ipv6(
     current_user=Depends(require_admin),
     db: Session = Depends(get_db)
 ):
@@ -318,7 +318,7 @@ async def assign_panel_ipv6(
 
 
 @router.post("/settings/issue-ssl")
-async def issue_panel_ssl(
+def issue_panel_ssl(
     data: IssuePanelSSLRequest,
     current_user=Depends(require_admin),
     db: Session = Depends(get_db)
@@ -369,7 +369,7 @@ async def issue_panel_ssl(
 
 
 @router.post("/settings/revoke-ssl")
-async def revoke_panel_ssl(
+def revoke_panel_ssl(
     current_user=Depends(require_admin),
     db: Session = Depends(get_db)
 ):
@@ -445,7 +445,7 @@ class PanelSmtpTestRequest(_BM):
 
 
 @router.get("/settings/relay")
-async def get_global_relay(current_user=Depends(require_admin), db: Session = Depends(get_db)):
+def get_global_relay(current_user=Depends(require_admin), db: Session = Depends(get_db)):
     """Configuración del relay SMTP global del servidor (sin la contraseña)."""
     s = get_or_create_settings(db)
     return {
@@ -458,7 +458,7 @@ async def get_global_relay(current_user=Depends(require_admin), db: Session = De
 
 
 @router.post("/settings/relay")
-async def set_global_relay(data: GlobalRelayRequest,
+def set_global_relay(data: GlobalRelayRequest,
                            current_user=Depends(require_admin),
                            db: Session = Depends(get_db)):
     """
@@ -501,7 +501,7 @@ async def set_global_relay(data: GlobalRelayRequest,
 # ─── SMTP saliente del panel (avisos/notificaciones) ────────────────────────
 
 @router.get("/settings/panel-smtp")
-async def get_panel_smtp(current_user=Depends(require_admin), db: Session = Depends(get_db)):
+def get_panel_smtp(current_user=Depends(require_admin), db: Session = Depends(get_db)):
     """Configuración del SMTP del panel (sin exponer la contraseña)."""
     s = get_or_create_settings(db)
     return {
@@ -517,7 +517,7 @@ async def get_panel_smtp(current_user=Depends(require_admin), db: Session = Depe
 
 
 @router.post("/settings/panel-smtp")
-async def set_panel_smtp(data: PanelSmtpRequest,
+def set_panel_smtp(data: PanelSmtpRequest,
                          current_user=Depends(require_admin),
                          db: Session = Depends(get_db)):
     """Guarda la configuración del SMTP del panel. La contraseña se cifra."""
@@ -541,7 +541,7 @@ async def set_panel_smtp(data: PanelSmtpRequest,
 
 
 @router.post("/settings/panel-smtp/test")
-async def test_panel_smtp(data: PanelSmtpTestRequest,
+def test_panel_smtp(data: PanelSmtpTestRequest,
                           current_user=Depends(require_admin),
                           db: Session = Depends(get_db)):
     """
@@ -599,7 +599,7 @@ def _client_ip(request) -> str:
 
 
 @router.get("/settings/panel-whitelist")
-async def get_panel_whitelist(request: Request,
+def get_panel_whitelist(request: Request,
                               current_user=Depends(require_admin),
                               db: Session = Depends(get_db)):
     """Estado de la whitelist + la IP actual del admin (para auto-incluirla)."""
@@ -612,7 +612,7 @@ async def get_panel_whitelist(request: Request,
 
 
 @router.post("/settings/panel-whitelist")
-async def set_panel_whitelist(data: PanelWhitelistRequest,
+def set_panel_whitelist(data: PanelWhitelistRequest,
                               request: Request,
                               current_user=Depends(require_admin),
                               db: Session = Depends(get_db)):
@@ -674,7 +674,7 @@ async def set_panel_whitelist(data: PanelWhitelistRequest,
 # ─── Backup del propio panel ─────────────────────────────────────────────────
 
 @router.get("/settings/panel-backup")
-async def list_panel_backups(current_user=Depends(require_admin), db: Session = Depends(get_db)):
+def list_panel_backups(current_user=Depends(require_admin), db: Session = Depends(get_db)):
     """Lista los backups del panel existentes + último + retención configurada."""
     from scripts.panel_backup_manager import DEFAULT_RETENTION
     s = db.query(Settings).filter(Settings.id == 1).first()
@@ -691,7 +691,7 @@ async def list_panel_backups(current_user=Depends(require_admin), db: Session = 
 
 
 @router.post("/settings/panel-backup")
-async def run_panel_backup(current_user=Depends(require_admin)):
+def run_panel_backup(current_user=Depends(require_admin)):
     """Ejecuta un backup del panel ahora."""
     try:
         from scripts.panel_backup_manager import PanelBackupManager
@@ -703,7 +703,7 @@ async def run_panel_backup(current_user=Depends(require_admin)):
 
 
 @router.get("/settings/panel-backup/download/{filename}")
-async def download_panel_backup(filename: str, token: str = "", db: Session = Depends(get_db)):
+def download_panel_backup(filename: str, token: str = "", db: Session = Depends(get_db)):
     """
     Descarga un fichero de backup del panel. Como es una descarga directa por
     <a href> (sin header Authorization), el token JWT se pasa por query param y
@@ -738,7 +738,7 @@ class _RetentionRequest(_BM):
 
 
 @router.put("/settings/panel-backup/retention")
-async def set_panel_backup_retention(
+def set_panel_backup_retention(
     payload: _RetentionRequest,
     current_user=Depends(require_admin),
     db: Session = Depends(get_db),
@@ -758,7 +758,7 @@ class _RestoreRequest(_BM):
 
 
 @router.post("/settings/panel-backup/restore", status_code=202)
-async def restore_panel_backup(
+def restore_panel_backup(
     payload: _RestoreRequest,
     current_user=Depends(require_admin),
 ):
@@ -807,7 +807,7 @@ async def restore_panel_backup(
 # ─── Timezone ────────────────────────────────────────────────────────────────
 
 @router.get("/settings/timezones")
-async def list_timezones(current_user=Depends(require_admin)):
+def list_timezones(current_user=Depends(require_admin)):
     """
     Devuelve la lista de zonas horarias disponibles en el sistema.
     Intenta usar zoneinfo (Python ≥3.9); si no, usa pytz como fallback.
@@ -834,7 +834,7 @@ async def list_timezones(current_user=Depends(require_admin)):
 
 
 @router.get("/settings/timezone")
-async def get_panel_timezone(
+def get_panel_timezone(
     current_user=Depends(require_auth),
     db: Session = Depends(get_db),
 ):
@@ -863,7 +863,7 @@ async def get_panel_timezone(
 
 
 @router.get("/settings/timezone-current")
-async def get_current_timezone(current_user=Depends(require_admin)):
+def get_current_timezone(current_user=Depends(require_admin)):
     """
     Lee la zona horaria actual del sistema operativo (timedatectl).
     """
@@ -883,7 +883,7 @@ async def get_current_timezone(current_user=Depends(require_admin)):
 
 
 @router.post("/settings/timezone")
-async def set_timezone(
+def set_timezone(
     data: dict,
     current_user=Depends(require_admin),
     db: Session = Depends(get_db),

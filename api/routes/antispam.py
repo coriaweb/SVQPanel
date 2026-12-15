@@ -18,7 +18,7 @@ router = APIRouter()
 
 
 @router.get("/antispam/stats")
-async def antispam_stats(current_user: User = Depends(require_admin)):
+def antispam_stats(current_user: User = Depends(require_admin)):
     """[Admin] Estado del antispam: Bayes aprendido, correos escaneados, acciones."""
     try:
         from scripts.spam_learning import SpamLearningManager
@@ -30,7 +30,7 @@ async def antispam_stats(current_user: User = Depends(require_admin)):
 
 
 @router.get("/antispam/tuning")
-async def antispam_tuning(current_user: User = Depends(require_admin)):
+def antispam_tuning(current_user: User = Depends(require_admin)):
     """[Admin] Umbrales de acción, pesos de símbolos y reglas de contenido."""
     try:
         from scripts import rspamd_tuning
@@ -62,7 +62,7 @@ def _persist_overrides(db: Session, *, weights=None, actions=None, rules=None):
 
 
 @router.put("/antispam/tuning")
-async def set_antispam_tuning(payload: dict,
+def set_antispam_tuning(payload: dict,
                               current_user: User = Depends(require_admin),
                               db: Session = Depends(get_db)):
     """[Admin] Guarda umbrales (actions) y pesos de símbolos (weights)."""
@@ -77,7 +77,7 @@ async def set_antispam_tuning(payload: dict,
 
 
 @router.put("/antispam/rules")
-async def set_antispam_rules(payload: dict,
+def set_antispam_rules(payload: dict,
                              current_user: User = Depends(require_admin),
                              db: Session = Depends(get_db)):
     """[Admin] Guarda las reglas de contenido del admin."""
@@ -91,7 +91,7 @@ async def set_antispam_rules(payload: dict,
 
 
 @router.post("/antispam/test")
-async def antispam_test(payload: dict, current_user: User = Depends(require_admin)):
+def antispam_test(payload: dict, current_user: User = Depends(require_admin)):
     """[Admin] Probador: analiza un correo pegado (cabeceras + cuerpo) y muestra
     qué símbolos dispara, su peso, el score y la acción. Útil para entender por
     qué un spam concreto se cuela o un correo bueno se marca."""

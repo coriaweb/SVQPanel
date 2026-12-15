@@ -45,12 +45,12 @@ def _ensure_running():
 # Estado
 # ─────────────────────────────────────────────────────────────────────────────
 @router.get("/crowdsec/status", response_model=CrowdsecStatus)
-async def crowdsec_status(_: dict = Depends(require_admin)):
+def crowdsec_status(_: dict = Depends(require_admin)):
     return cs.overview()
 
 
 @router.get("/crowdsec/capi", response_model=CrowdsecCapiStatus)
-async def crowdsec_capi(_: dict = Depends(require_admin)):
+def crowdsec_capi(_: dict = Depends(require_admin)):
     _ensure_running()
     return cs.capi_status()
 
@@ -59,13 +59,13 @@ async def crowdsec_capi(_: dict = Depends(require_admin)):
 # Decisiones
 # ─────────────────────────────────────────────────────────────────────────────
 @router.get("/crowdsec/decisions", response_model=List[CrowdsecDecision])
-async def list_decisions(_: dict = Depends(require_admin)):
+def list_decisions(_: dict = Depends(require_admin)):
     _ensure_running()
     return cs.list_decisions()
 
 
 @router.post("/crowdsec/decisions")
-async def add_decision(
+def add_decision(
     payload: CrowdsecBanRequest,
     request: Request,
     db:      Session = Depends(get_db),
@@ -90,7 +90,7 @@ async def add_decision(
 
 
 @router.delete("/crowdsec/decisions/by-id/{decision_id}")
-async def delete_decision_by_id(
+def delete_decision_by_id(
     decision_id: int,
     request:     Request,
     db:          Session = Depends(get_db),
@@ -109,7 +109,7 @@ async def delete_decision_by_id(
 
 
 @router.delete("/crowdsec/decisions/by-ip/{ip}")
-async def delete_decision_by_ip(
+def delete_decision_by_ip(
     ip:       str,
     request:  Request,
     db:       Session = Depends(get_db),
@@ -130,7 +130,7 @@ async def delete_decision_by_ip(
 # Alertas
 # ─────────────────────────────────────────────────────────────────────────────
 @router.get("/crowdsec/alerts", response_model=List[CrowdsecAlert])
-async def list_alerts(
+def list_alerts(
     limit: int = 50,
     _:     dict = Depends(require_admin),
 ):
@@ -144,7 +144,7 @@ async def list_alerts(
 # Bouncers
 # ─────────────────────────────────────────────────────────────────────────────
 @router.get("/crowdsec/bouncers", response_model=List[CrowdsecBouncer])
-async def list_bouncers(_: dict = Depends(require_admin)):
+def list_bouncers(_: dict = Depends(require_admin)):
     _ensure_running()
     return cs.list_bouncers()
 
@@ -153,7 +153,7 @@ async def list_bouncers(_: dict = Depends(require_admin)):
 # Colecciones
 # ─────────────────────────────────────────────────────────────────────────────
 @router.get("/crowdsec/collections", response_model=List[CrowdsecCollection])
-async def list_collections(_: dict = Depends(require_admin)):
+def list_collections(_: dict = Depends(require_admin)):
     _ensure_running()
     return cs.list_collections()
 
@@ -163,7 +163,7 @@ async def list_collections(_: dict = Depends(require_admin)):
 # ninguna colección, p. ej. http-bf-wordpress_bf_xmlrpc)
 # ─────────────────────────────────────────────────────────────────────────────
 @router.get("/crowdsec/scenarios", response_model=List[CrowdsecScenario])
-async def list_scenarios(_: dict = Depends(require_admin)):
+def list_scenarios(_: dict = Depends(require_admin)):
     _ensure_running()
     return cs.list_scenarios()
 
@@ -172,6 +172,6 @@ async def list_scenarios(_: dict = Depends(require_admin)):
 # Métricas
 # ─────────────────────────────────────────────────────────────────────────────
 @router.get("/crowdsec/metrics")
-async def metrics(_: dict = Depends(require_admin)):
+def metrics(_: dict = Depends(require_admin)):
     _ensure_running()
     return cs.metrics_summary()

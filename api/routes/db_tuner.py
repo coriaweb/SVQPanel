@@ -30,7 +30,7 @@ def _check_enabled():
 
 
 @router.get("/db-tuner/status")
-async def db_tuner_status(current_user: User = Depends(require_admin)):
+def db_tuner_status(current_user: User = Depends(require_admin)):
     """
     [Admin] Diagnóstico del servidor MariaDB: métricas clave, recomendaciones de
     optimización (estilo mysqltuner) y la config actual del drop-in del panel.
@@ -72,7 +72,7 @@ async def db_tuner_status(current_user: User = Depends(require_admin)):
 
 
 @router.put("/db-tuner/config")
-async def db_tuner_set_config(payload: dict, current_user: User = Depends(require_admin)):
+def db_tuner_set_config(payload: dict, current_user: User = Depends(require_admin)):
     """
     [Admin] Escribe directivas en el drop-in del panel. Body: {"directives": {...}}.
     Solo se aceptan directivas de la allowlist (TUNABLE_DIRECTIVES). NO reinicia
@@ -100,7 +100,7 @@ async def db_tuner_set_config(payload: dict, current_user: User = Depends(requir
 
 
 @router.post("/db-tuner/restart")
-async def db_tuner_restart(current_user: User = Depends(require_admin)):
+def db_tuner_restart(current_user: User = Depends(require_admin)):
     """[Admin] Reinicia el servicio MariaDB para aplicar la nueva config."""
     _check_enabled()
     ok, msg = mysql_tuner.restart_service()

@@ -3,7 +3,6 @@ GET /api/crons/last-runs: la última ejecución de cada cron en UNA consulta
 (antes la vista hacía una petición por cron), sin la salida y respetando el
 alcance del usuario.
 """
-import asyncio
 from datetime import datetime, timedelta
 
 import pytest
@@ -53,7 +52,7 @@ def db():
 
 def _call(s, user):
     from api.routes.crons import crons_last_runs
-    return asyncio.run(crons_last_runs(current_user=user, db=s))
+    return crons_last_runs(current_user=user, db=s)
 
 
 def test_admin_ve_la_ultima_de_cada_cron(db):

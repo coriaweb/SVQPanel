@@ -110,7 +110,7 @@ def _verify_temp_token(token: str) -> dict:
 # ── Login ─────────────────────────────────────────────────────────────────────
 
 @router.post("/auth/login", tags=["Authentication"])
-async def login(
+def login(
     credentials: LoginRequest,
     request:     Request,
     db:          Session = Depends(get_db),
@@ -181,7 +181,7 @@ async def login(
 
 
 @router.get("/auth/me", response_model=CurrentUserResponse, tags=["Authentication"])
-async def get_current_user_info(user: User = Depends(require_auth)):
+def get_current_user_info(user: User = Depends(require_auth)):
     """
     Obtiene información del usuario actual autenticado.
     """
@@ -189,7 +189,7 @@ async def get_current_user_info(user: User = Depends(require_auth)):
 
 
 @router.post("/auth/logout", tags=["Authentication"])
-async def logout(
+def logout(
     request: Request,
     user:    User    = Depends(require_auth),
     db:      Session = Depends(get_db),
@@ -210,7 +210,7 @@ async def logout(
     response_model=ChangePasswordResponse,
     tags=["Authentication"]
 )
-async def change_password(
+def change_password(
     payload:      ChangePasswordRequest,
     http_request: Request,
     user:         User    = Depends(forbid_impersonation),
@@ -244,7 +244,7 @@ async def change_password(
 # ── 2FA ───────────────────────────────────────────────────────────────────────
 
 @router.get("/auth/2fa/setup", response_model=TwoFASetupResponse, tags=["2FA"])
-async def setup_2fa(
+def setup_2fa(
     user: User    = Depends(forbid_impersonation),
     db:   Session = Depends(get_db),
 ):
@@ -291,7 +291,7 @@ async def setup_2fa(
 
 
 @router.post("/auth/2fa/enable", tags=["2FA"])
-async def enable_2fa(
+def enable_2fa(
     payload: TwoFAEnableRequest,
     user:    User    = Depends(forbid_impersonation),
     db:      Session = Depends(get_db),
@@ -329,7 +329,7 @@ async def enable_2fa(
 
 
 @router.post("/auth/2fa/disable", tags=["2FA"])
-async def disable_2fa(
+def disable_2fa(
     payload: TwoFADisableRequest,
     user:    User    = Depends(forbid_impersonation),
     db:      Session = Depends(get_db),
@@ -361,7 +361,7 @@ async def disable_2fa(
 
 
 @router.post("/auth/2fa/verify", tags=["2FA"])
-async def verify_2fa(
+def verify_2fa(
     payload: TwoFAVerifyRequest,
     request: Request,
     db:      Session = Depends(get_db),
@@ -440,7 +440,7 @@ IMPERSONATION_HOURS = 2
 
 
 @router.post("/auth/impersonate/{user_id}", tags=["Authentication"])
-async def impersonate_user(
+def impersonate_user(
     user_id: int,
     request: Request,
     actor:   User    = Depends(require_admin_or_reseller),
@@ -496,7 +496,7 @@ async def impersonate_user(
 
 
 @router.post("/auth/impersonate-end", tags=["Authentication"])
-async def impersonate_end(
+def impersonate_end(
     request: Request,
     user:    User    = Depends(require_auth),
     db:      Session = Depends(get_db),
@@ -513,7 +513,7 @@ async def impersonate_end(
 
 
 @router.post("/auth/refresh", tags=["Authentication"])
-async def refresh_token(request: Request, user: User = Depends(require_auth)):
+def refresh_token(request: Request, user: User = Depends(require_auth)):
     """Renueva el JWT de un usuario YA autenticado.
 
     El token dura 24 h y no se renovaba nunca: al cumplirse, la sesión se
@@ -558,7 +558,7 @@ async def refresh_token(request: Request, user: User = Depends(require_auth)):
 
 
 @router.get("/auth/2fa/status", tags=["2FA"])
-async def get_2fa_status(user: User = Depends(require_auth)):
+def get_2fa_status(user: User = Depends(require_auth)):
     """Devuelve si el usuario tiene 2FA activado."""
     return {
         "totp_enabled":    user.totp_enabled,

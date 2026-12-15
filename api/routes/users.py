@@ -78,7 +78,7 @@ def _apply_disk_quota(db_user: User) -> None:
 
 
 @router.post("/users", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
-async def create_user(
+def create_user(
     user: UserCreate,
     request: Request,
     current_user: User = Depends(require_admin_or_reseller),
@@ -186,7 +186,7 @@ async def create_user(
 
 
 @router.get("/users", response_model=list[UserResponse])
-async def list_users(
+def list_users(
     skip: int = 0,
     limit: int = 100,
     parent_id: int = Query(None, description="Filtrar clientes de un reseller"),
@@ -219,7 +219,7 @@ async def list_users(
 
 
 @router.get("/users/{user_id}", response_model=UserResponse)
-async def get_user(
+def get_user(
     user_id: int,
     current_user: User = Depends(require_auth),
     db: Session = Depends(get_db)
@@ -247,7 +247,7 @@ async def get_user(
 
 
 @router.put("/users/{user_id}", response_model=UserResponse)
-async def update_user(
+def update_user(
     user_id: int,
     user_update: UserUpdate,
     request: Request,
@@ -403,7 +403,7 @@ async def update_user(
 
 
 @router.delete("/users/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_user(
+def delete_user(
     user_id: int,
     request: Request,
     current_user: User = Depends(require_admin_or_reseller),
@@ -498,7 +498,7 @@ async def delete_user(
 # ── Cuotas de disco ──────────────────────────────────────────────────────────
 
 @router.get("/quota/status")
-async def quota_system_status(current_user: User = Depends(require_admin)):
+def quota_system_status(current_user: User = Depends(require_admin)):
     """Estado del sistema de cuotas del servidor (activo o no, punto de montaje)."""
     try:
         from scripts.quota_manager import QuotaManager
@@ -510,7 +510,7 @@ async def quota_system_status(current_user: User = Depends(require_admin)):
 
 
 @router.get("/users/{user_id}/disk-usage")
-async def user_disk_usage(
+def user_disk_usage(
     user_id: int,
     current_user: User = Depends(require_auth),
     db: Session = Depends(get_db),
@@ -543,7 +543,7 @@ async def user_disk_usage(
 
 
 @router.post("/users/{user_id}/apply-quota")
-async def apply_user_quota(
+def apply_user_quota(
     user_id: int,
     current_user: User = Depends(require_admin_or_reseller),
     db: Session = Depends(get_db),
@@ -566,7 +566,7 @@ async def apply_user_quota(
 
 
 @router.post("/users/{user_id}/suspend")
-async def suspend_user_endpoint(
+def suspend_user_endpoint(
     user_id: int,
     current_user: User = Depends(require_admin_or_reseller),
     db: Session = Depends(get_db),
@@ -583,7 +583,7 @@ async def suspend_user_endpoint(
 
 
 @router.post("/users/{user_id}/unsuspend")
-async def unsuspend_user_endpoint(
+def unsuspend_user_endpoint(
     user_id: int,
     current_user: User = Depends(require_admin_or_reseller),
     db: Session = Depends(get_db),

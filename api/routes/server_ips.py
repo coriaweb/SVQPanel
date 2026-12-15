@@ -62,7 +62,7 @@ def _to_response(db: Session, ip: ServerIP) -> ServerIPResponse:
 # ─── GET all ─────────────────────────────────────────────────────────────────
 
 @router.get("/server-ips", response_model=List[ServerIPResponse])
-async def list_server_ips(
+def list_server_ips(
     current_user=Depends(require_admin),
     db: Session = Depends(get_db),
 ):
@@ -72,7 +72,7 @@ async def list_server_ips(
 
 
 @router.get("/server-ips/available", response_model=List[ServerIPResponse])
-async def list_available_ips(
+def list_available_ips(
     current_user=Depends(require_auth),
     db: Session = Depends(get_db),
 ):
@@ -92,7 +92,7 @@ async def list_available_ips(
 # ─── GET system IPs ───────────────────────────────────────────────────────────
 
 @router.get("/server-ips/system", response_model=List[SystemIPInfo])
-async def scan_system_ips(
+def scan_system_ips(
     current_user=Depends(require_admin),
     db: Session = Depends(get_db),
 ):
@@ -173,7 +173,7 @@ async def scan_system_ips(
 # ─── POST ─────────────────────────────────────────────────────────────────────
 
 @router.post("/server-ips", response_model=ServerIPResponse, status_code=201)
-async def create_server_ip(
+def create_server_ip(
     data: ServerIPCreate,
     current_user=Depends(require_admin),
     db: Session = Depends(get_db),
@@ -203,7 +203,7 @@ async def create_server_ip(
 # ─── GET one ──────────────────────────────────────────────────────────────────
 
 @router.get("/server-ips/{ip_id}", response_model=ServerIPResponse)
-async def get_server_ip(
+def get_server_ip(
     ip_id: int,
     current_user=Depends(require_admin),
     db: Session = Depends(get_db),
@@ -217,7 +217,7 @@ async def get_server_ip(
 # ─── PUT ──────────────────────────────────────────────────────────────────────
 
 @router.put("/server-ips/{ip_id}", response_model=ServerIPResponse)
-async def update_server_ip(
+def update_server_ip(
     ip_id: int,
     data: ServerIPUpdate,
     current_user=Depends(require_admin),
@@ -238,7 +238,7 @@ async def update_server_ip(
 # ─── DELETE ───────────────────────────────────────────────────────────────────
 
 @router.delete("/server-ips/{ip_id}", status_code=204)
-async def delete_server_ip(
+def delete_server_ip(
     ip_id: int,
     current_user=Depends(require_admin),
     db: Session = Depends(get_db),

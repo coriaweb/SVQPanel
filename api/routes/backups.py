@@ -551,7 +551,7 @@ def _execute_restore(job_id: int, record_id: int, snapshot_name: str,
 # ─────────────────────────────────────────────────────────────────────────────
 
 @router.get("/backups", response_model=List[BackupJobResponse])
-async def list_backup_jobs(
+def list_backup_jobs(
     current_user: User = Depends(require_auth),
     db: Session = Depends(get_db),
 ):
@@ -579,7 +579,7 @@ async def list_backup_jobs(
 
 
 @router.post("/backups", response_model=BackupJobResponse, status_code=status.HTTP_201_CREATED)
-async def create_backup_job(
+def create_backup_job(
     payload: BackupJobCreate,
     current_user: User = Depends(require_auth),
     db: Session = Depends(get_db),
@@ -619,7 +619,7 @@ async def create_backup_job(
 
 
 @router.get("/backups/recent-activity")
-async def recent_activity(
+def recent_activity(
     current_user: User = Depends(require_auth),
     db: Session = Depends(get_db),
 ):
@@ -656,7 +656,7 @@ async def recent_activity(
 
 
 @router.get("/backups/{job_id}", response_model=BackupJobResponse)
-async def get_backup_job(
+def get_backup_job(
     job_id: int,
     current_user: User = Depends(require_auth),
     db: Session = Depends(get_db),
@@ -671,7 +671,7 @@ async def get_backup_job(
 
 
 @router.put("/backups/{job_id}", response_model=BackupJobResponse)
-async def update_backup_job(
+def update_backup_job(
     job_id: int,
     payload: BackupJobUpdate,
     current_user: User = Depends(require_auth),
@@ -705,7 +705,7 @@ async def update_backup_job(
 
 
 @router.delete("/backups/{job_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_backup_job(
+def delete_backup_job(
     job_id: int,
     delete_data: bool = True,
     current_user: User = Depends(require_auth),
@@ -742,7 +742,7 @@ async def delete_backup_job(
 # ─────────────────────────────────────────────────────────────────────────────
 
 @router.post("/backups/{job_id}/run", response_model=BackupRecordResponse, status_code=status.HTTP_202_ACCEPTED)
-async def run_backup_job(
+def run_backup_job(
     job_id: int,
     background_tasks: BackgroundTasks,
     payload: BackupRunRequest = BackupRunRequest(),
@@ -771,7 +771,7 @@ async def run_backup_job(
 
 
 @router.get("/backups/{job_id}/records", response_model=List[BackupRecordResponse])
-async def list_backup_records(
+def list_backup_records(
     job_id: int,
     current_user: User = Depends(require_auth),
     db: Session = Depends(get_db),
@@ -790,7 +790,7 @@ async def list_backup_records(
 
 
 @router.get("/backups/records/{record_id}", response_model=BackupRecordResponse)
-async def get_backup_record(
+def get_backup_record(
     record_id: int,
     current_user: User = Depends(require_auth),
     db: Session = Depends(get_db),
@@ -807,7 +807,7 @@ async def get_backup_record(
 # ─────────────────────────────────────────────────────────────────────────────
 # Test de conexión (restic: crea/accede al repositorio en el destino)
 # ─────────────────────────────────────────────────────────────────────────────
-async def _test_connection(job_id, current_user, db):
+def _test_connection(job_id, current_user, db):
     job = _get_job_or_404(job_id, db)
     _check_access(current_user, job)
     username, domain_name, _, _ = _owner_and_paths(job, db)
@@ -834,17 +834,17 @@ async def _test_connection(job_id, current_user, db):
 
 
 @router.post("/backups/{job_id}/test-sftp")
-async def test_sftp(job_id: int, current_user: User = Depends(require_auth),
-                    db: Session = Depends(get_db)):
+def test_sftp(job_id: int, current_user: User = Depends(require_auth),
+              db: Session = Depends(get_db)):
     """Comprueba el destino del job (crea/accede al repositorio restic)."""
-    return await _test_connection(job_id, current_user, db)
+    return _test_connection(job_id, current_user, db)
 
 
 @router.post("/backups/{job_id}/test-s3")
-async def test_s3(job_id: int, current_user: User = Depends(require_auth),
-                  db: Session = Depends(get_db)):
+def test_s3(job_id: int, current_user: User = Depends(require_auth),
+            db: Session = Depends(get_db)):
     """Comprueba el destino del job (crea/accede al repositorio restic)."""
-    return await _test_connection(job_id, current_user, db)
+    return _test_connection(job_id, current_user, db)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -852,7 +852,7 @@ async def test_s3(job_id: int, current_user: User = Depends(require_auth),
 # ─────────────────────────────────────────────────────────────────────────────
 
 @router.get("/backups/{job_id}/domains")
-async def job_domains(job_id: int, current_user: User = Depends(require_auth),
+def job_domains(job_id: int, current_user: User = Depends(require_auth),
                       db: Session = Depends(get_db)):
     """Lista los dominios de este backup que el usuario puede ver/restaurar.
     Para un cliente, solo sus dominios; para el admin, todos."""
@@ -864,7 +864,7 @@ async def job_domains(job_id: int, current_user: User = Depends(require_auth),
 
 
 @router.get("/backups/{job_id}/snapshots")
-async def list_snapshots(
+def list_snapshots(
     job_id: int,
     domain: str = None,
     current_user: User = Depends(require_auth),
@@ -883,7 +883,7 @@ async def list_snapshots(
 
 
 @router.get("/backups/{job_id}/snapshots/{snapshot_id}/contents")
-async def snapshot_contents(job_id: int, snapshot_id: str, domain: str = None,
+def snapshot_contents(job_id: int, snapshot_id: str, domain: str = None,
                             current_user: User = Depends(require_auth),
                             db: Session = Depends(get_db)):
     """Qué se puede restaurar de un snapshot: web, buzones y BBDD concretas.
@@ -900,7 +900,7 @@ async def snapshot_contents(job_id: int, snapshot_id: str, domain: str = None,
 
 
 @router.post("/backups/{job_id}/restore", response_model=BackupRecordResponse, status_code=status.HTTP_202_ACCEPTED)
-async def restore_backup(
+def restore_backup(
     job_id: int,
     payload: BackupRestoreRequest,
     background_tasks: BackgroundTasks,

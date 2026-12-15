@@ -26,13 +26,13 @@ router = APIRouter()
 
 
 @router.get("/terminal/status")
-async def terminal_status(current_user: User = Depends(require_admin)):
+def terminal_status(current_user: User = Depends(require_admin)):
     """Estado del terminal web (solo admin gestiona la instalación)."""
     return tm.status()
 
 
 @router.post("/terminal/install")
-async def terminal_install(current_user: User = Depends(require_admin)):
+def terminal_install(current_user: User = Depends(require_admin)):
     try:
         return tm.install()
     except Exception as e:
@@ -41,7 +41,7 @@ async def terminal_install(current_user: User = Depends(require_admin)):
 
 
 @router.post("/terminal/uninstall")
-async def terminal_uninstall(current_user: User = Depends(require_admin)):
+def terminal_uninstall(current_user: User = Depends(require_admin)):
     try:
         return tm.uninstall()
     except Exception as e:
@@ -56,7 +56,7 @@ class SessionRequest(BaseModel):
 
 
 @router.post("/terminal/session")
-async def terminal_session(payload: SessionRequest,
+def terminal_session(payload: SessionRequest,
                            current_user: User = Depends(require_auth),
                            db: Session = Depends(get_db)):
     """Emite un token de un solo uso para abrir la terminal.

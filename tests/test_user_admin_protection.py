@@ -93,7 +93,10 @@ def _no_os_calls(monkeypatch):
 
 def _call(coro):
     """Ejecuta una corrutina de endpoint. asyncio.run crea su propio loop (en
-    Python 3.12+ get_event_loop ya no lo hace fuera de un contexto async)."""
+    Python 3.12+ get_event_loop ya no lo hace fuera de un contexto async).
+    Los endpoints son `def` desde 0.301.0: entonces llega ya el resultado."""
+    if not asyncio.iscoroutine(coro):
+        return coro
     return asyncio.run(coro)
 
 

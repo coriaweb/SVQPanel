@@ -54,7 +54,7 @@ def _public(result: dict) -> dict:
 
 
 @router.get("/license/status")
-async def license_status(
+def license_status(
     refresh: bool = False,
     _: object = Depends(require_auth),
     db: Session = Depends(get_db),
@@ -79,7 +79,7 @@ class ActivateRequest(BaseModel):
 
 
 @router.post("/license/activate")
-async def license_activate(
+def license_activate(
     payload: ActivateRequest,
     _: object = Depends(require_admin),
     db: Session = Depends(get_db),

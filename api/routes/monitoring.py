@@ -33,7 +33,7 @@ _RANGES = {
 
 
 @router.get("/monitoring/history")
-async def metrics_history(
+def metrics_history(
     range: str = Query("24h", pattern="^(24h|7d|30d)$"),
     current_user=Depends(require_admin),
     db: Session = Depends(get_db),
@@ -144,12 +144,12 @@ def _cfg_dict(cfg: AlertConfig, db: Session) -> dict:
 
 
 @router.get("/monitoring/alerts/config")
-async def get_alerts_config(current_user=Depends(require_admin), db: Session = Depends(get_db)):
+def get_alerts_config(current_user=Depends(require_admin), db: Session = Depends(get_db)):
     return _cfg_dict(_get_cfg(db), db)
 
 
 @router.put("/monitoring/alerts/config")
-async def update_alerts_config(
+def update_alerts_config(
     data: AlertConfigUpdate,
     current_user=Depends(require_admin),
     db: Session = Depends(get_db),
@@ -170,7 +170,7 @@ async def update_alerts_config(
 # ── Eventos de alerta ─────────────────────────────────────────────────────
 
 @router.get("/monitoring/alerts/events")
-async def list_alert_events(
+def list_alert_events(
     only_open: bool = False,
     limit: int = Query(50, ge=1, le=200),
     current_user=Depends(require_admin),
@@ -192,7 +192,7 @@ async def list_alert_events(
 
 
 @router.post("/monitoring/alerts/test")
-async def test_alert_email(current_user=Depends(require_admin), db: Session = Depends(get_db)):
+def test_alert_email(current_user=Depends(require_admin), db: Session = Depends(get_db)):
     """Envía un email de prueba al destino de alertas para validar la entrega."""
     from scripts.alerts_manager import _notify_email
     ok = _notify_email(
@@ -214,7 +214,7 @@ async def test_alert_email(current_user=Depends(require_admin), db: Session = De
 # Monitor de servicios EN VIVO (estilo "Server Monitor" de Hestia)
 # ─────────────────────────────────────────────────────────────────────────────
 @router.get("/monitoring/services/mail")
-async def services_mail(current_user=Depends(require_admin)):
+def services_mail(current_user=Depends(require_admin)):
     """
     Estadísticas de correo en vivo: estado de Postfix/Dovecot/Rspamd, cola de
     correo (postqueue), antispam (rspamc) y resumen del día (mail.log).
@@ -227,7 +227,7 @@ async def services_mail(current_user=Depends(require_admin)):
 
 
 @router.get("/monitoring/services/web")
-async def services_web(current_user=Depends(require_admin), db: Session = Depends(get_db)):
+def services_web(current_user=Depends(require_admin), db: Session = Depends(get_db)):
     """
     Estadísticas web en vivo: nginx (conexiones, peticiones via stub_status),
     PHP-FPM por versión y nº de dominios alojados.
@@ -246,7 +246,7 @@ async def services_web(current_user=Depends(require_admin), db: Session = Depend
 
 
 @router.get("/monitoring/services/db")
-async def services_db(current_user=Depends(require_admin)):
+def services_db(current_user=Depends(require_admin)):
     """
     Estadísticas de bases de datos en vivo: MariaDB (conexiones, uptime,
     queries/s, nº de BDs) y PostgreSQL (conexiones, BDs, tamaño de la BD del panel).
@@ -259,7 +259,7 @@ async def services_db(current_user=Depends(require_admin)):
 
 
 @router.get("/monitoring/system-detail")
-async def system_detail(current_user=Depends(require_admin)):
+def system_detail(current_user=Depends(require_admin)):
     """
     Detalle en vivo del sistema: RAM/swap (free), CPU (modelo/núcleos/load),
     particiones de disco y interfaces de red. Complementa las gráficas históricas.
@@ -272,7 +272,7 @@ async def system_detail(current_user=Depends(require_admin)):
 
 
 @router.get("/monitoring/services/dns")
-async def services_dns(current_user=Depends(require_admin), db: Session = Depends(get_db)):
+def services_dns(current_user=Depends(require_admin), db: Session = Depends(get_db)):
     """
     Estadísticas DNS (BIND9) en vivo: estado, versión, uptime, nº de zonas,
     clientes recursivos/tcp y queries por tipo (rndc status + stats).

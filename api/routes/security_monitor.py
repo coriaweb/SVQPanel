@@ -50,7 +50,7 @@ def _domains_for_audit(db: Session) -> List[dict]:
 # Comprobador de IP bloqueada — consulta TODAS las capas de una vez
 # ─────────────────────────────────────────────────────────────────────────────
 @router.get("/security/ip-check/{ip}")
-async def ip_check(ip: str, _: dict = Depends(require_admin)):
+def ip_check(ip: str, _: dict = Depends(require_admin)):
     """
     ¿Está bloqueada esta IP? Consulta fail2ban (jails), CrowdSec (decisiones
     activas + allowlist + historial de alertas) y nftables (la verdad del
@@ -69,7 +69,7 @@ async def ip_check(ip: str, _: dict = Depends(require_admin)):
 
 
 @router.get("/security/php-isolation")
-async def audit_php_isolation(
+def audit_php_isolation(
     db: Session = Depends(get_db),
     _:  dict    = Depends(require_admin),
 ):
@@ -87,7 +87,7 @@ async def audit_php_isolation(
 
 
 @router.post("/security/php-isolation/repair")
-async def repair_php_isolation(
+def repair_php_isolation(
     db: Session = Depends(get_db),
     _:  dict    = Depends(require_admin),
 ):
@@ -108,7 +108,7 @@ async def repair_php_isolation(
 # Audit log
 # ─────────────────────────────────────────────────────────────────────────────
 @router.get("/security/audit", response_model=List[AuditLogResponse])
-async def list_audit(
+def list_audit(
     category: Optional[str] = None,
     limit:    int = 100,
     db:       Session = Depends(get_db),
@@ -132,7 +132,7 @@ _SS_LINE_RE = re.compile(
 
 
 @router.get("/security/connections", response_model=List[ActiveConnection])
-async def list_connections(
+def list_connections(
     listening: bool = False,
     _:         dict = Depends(require_admin),
 ):
@@ -227,7 +227,7 @@ class BadBotsUpdate(BaseModel):
 
 
 @router.get("/security/bad-bots")
-async def get_bad_bots(current_user=Depends(require_auth)):
+def get_bad_bots(current_user=Depends(require_auth)):
     """Lista el catálogo de bots con su estado activo/inactivo y los patrones custom."""
     from scripts.bad_bots_manager import get_known_bots, get_custom_bots
     return {
@@ -237,7 +237,7 @@ async def get_bad_bots(current_user=Depends(require_auth)):
 
 
 @router.put("/security/bad-bots")
-async def update_bad_bots(data: BadBotsUpdate, current_user=Depends(require_admin)):
+def update_bad_bots(data: BadBotsUpdate, current_user=Depends(require_admin)):
     """Actualiza el bloqueo de user-agents y recarga nginx."""
     from scripts.bad_bots_manager import update_bad_bots
     try:
@@ -250,7 +250,7 @@ async def update_bad_bots(data: BadBotsUpdate, current_user=Depends(require_admi
 
 # ── Actualizaciones automáticas de seguridad del SO ──────────────────────────
 @router.get("/security/auto-updates")
-async def get_auto_updates(_: dict = Depends(require_admin)):
+def get_auto_updates(_: dict = Depends(require_admin)):
     """Estado de las actualizaciones automáticas de seguridad (unattended-upgrades)."""
     try:
         from scripts.auto_updates import AutoUpdatesManager
@@ -262,7 +262,7 @@ async def get_auto_updates(_: dict = Depends(require_admin)):
 
 
 @router.post("/security/auto-updates")
-async def set_auto_updates(data: dict, _: dict = Depends(require_admin)):
+def set_auto_updates(data: dict, _: dict = Depends(require_admin)):
     """Activa o desactiva las actualizaciones automáticas de seguridad.
     Body: {"enabled": bool}."""
     from scripts.auto_updates import AutoUpdatesManager
@@ -273,7 +273,7 @@ async def set_auto_updates(data: dict, _: dict = Depends(require_admin)):
 
 
 @router.post("/security/auto-updates/run")
-async def run_auto_updates(_: dict = Depends(require_admin)):
+def run_auto_updates(_: dict = Depends(require_admin)):
     """Aplica ahora las actualizaciones de seguridad pendientes (bajo demanda)."""
     from scripts.auto_updates import AutoUpdatesManager
     return AutoUpdatesManager().run_now()

@@ -76,14 +76,14 @@ def _to_dict(s: MigrationSource) -> dict:
 
 
 @router.get("/migration-sources")
-async def list_sources(current_user: User = Depends(require_admin),
+def list_sources(current_user: User = Depends(require_admin),
                        db: Session = Depends(get_db)):
     """Lista los servidores de origen guardados (sin secretos)."""
     return [_to_dict(s) for s in db.query(MigrationSource).order_by(MigrationSource.label).all()]
 
 
 @router.post("/migration-sources")
-async def create_source(data: SourceIn, current_user: User = Depends(require_admin),
+def create_source(data: SourceIn, current_user: User = Depends(require_admin),
                         db: Session = Depends(get_db)):
     """Guarda un servidor de origen (cifra la credencial)."""
     if not data.label.strip() or not data.host.strip():
@@ -102,7 +102,7 @@ async def create_source(data: SourceIn, current_user: User = Depends(require_adm
 
 
 @router.put("/migration-sources/{source_id}")
-async def update_source(source_id: int, data: SourceIn,
+def update_source(source_id: int, data: SourceIn,
                         current_user: User = Depends(require_admin),
                         db: Session = Depends(get_db)):
     """Actualiza un servidor. Si ssh_password/ssh_key vienen vacíos, se conserva
@@ -127,7 +127,7 @@ async def update_source(source_id: int, data: SourceIn,
 
 
 @router.delete("/migration-sources/{source_id}")
-async def delete_source(source_id: int, current_user: User = Depends(require_admin),
+def delete_source(source_id: int, current_user: User = Depends(require_admin),
                         db: Session = Depends(get_db)):
     s = db.query(MigrationSource).filter(MigrationSource.id == source_id).first()
     if not s:
@@ -138,7 +138,7 @@ async def delete_source(source_id: int, current_user: User = Depends(require_adm
 
 
 @router.get("/migration-sources/{source_id}/credentials")
-async def get_source_credentials(source_id: int,
+def get_source_credentials(source_id: int,
                                  current_user: User = Depends(require_admin),
                                  db: Session = Depends(get_db)):
     """Devuelve los datos de conexión DESCIFRADOS para reconectar. Solo admin,

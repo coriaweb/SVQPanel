@@ -114,13 +114,13 @@ def _all_zone_domains(db: Session) -> List[str]:
 
 # ──────────────────────── Endpoints ──────────────────────────────────────────
 @router.get("/dns/cluster/nodes", response_model=List[DnsNodeResponse])
-async def list_nodes(_=Depends(require_admin), db: Session = Depends(get_db)):
+def list_nodes(_=Depends(require_admin), db: Session = Depends(get_db)):
     return db.query(DnsNode).order_by(DnsNode.role).all()
 
 
 @router.post("/dns/cluster/nodes", response_model=DnsNodeResponse,
              status_code=status.HTTP_201_CREATED)
-async def add_node(data: DnsNodeCreate, _=Depends(require_admin),
+def add_node(data: DnsNodeCreate, _=Depends(require_admin),
                    db: Session = Depends(get_db)):
     # Un único nodo por rol
     existing = db.query(DnsNode).filter(DnsNode.role == data.role).first()
@@ -141,7 +141,7 @@ async def add_node(data: DnsNodeCreate, _=Depends(require_admin),
 
 
 @router.post("/dns/cluster/nodes/{node_id}/test")
-async def test_node(node_id: int, _=Depends(require_admin),
+def test_node(node_id: int, _=Depends(require_admin),
                     db: Session = Depends(get_db)):
     node = db.query(DnsNode).filter(DnsNode.id == node_id).first()
     if not node:
@@ -154,7 +154,7 @@ async def test_node(node_id: int, _=Depends(require_admin),
 
 
 @router.delete("/dns/cluster/nodes/{node_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_node(node_id: int, _=Depends(require_admin),
+def delete_node(node_id: int, _=Depends(require_admin),
                       db: Session = Depends(get_db)):
     node = db.query(DnsNode).filter(DnsNode.id == node_id).first()
     if not node:
@@ -280,13 +280,13 @@ def _do_provision(db: Session) -> dict:
 
 
 @router.post("/dns/cluster/provision")
-async def provision_cluster(_=Depends(require_admin), db: Session = Depends(get_db)):
+def provision_cluster(_=Depends(require_admin), db: Session = Depends(get_db)):
     """Aprovisiona el cluster (instala/configura master y slave, sube zonas)."""
     return _do_provision(db)
 
 
 @router.get("/dns/cluster/status")
-async def cluster_status(_=Depends(require_admin), db: Session = Depends(get_db)):
+def cluster_status(_=Depends(require_admin), db: Session = Depends(get_db)):
     master = _get_master(db)
     slave = _get_slave(db)
     s = db.query(Settings).filter(Settings.id == 1).first()
@@ -309,7 +309,7 @@ async def cluster_status(_=Depends(require_admin), db: Session = Depends(get_db)
 
 
 @router.post("/dns/cluster/resync")
-async def resync_cluster(_=Depends(require_admin), db: Session = Depends(get_db)):
+def resync_cluster(_=Depends(require_admin), db: Session = Depends(get_db)):
     """Reempuja TODAS las zonas activas al master (útil tras cambios masivos)."""
     if not _get_master(db):
         raise HTTPException(400, detail="No hay cluster configurado")
@@ -317,7 +317,7 @@ async def resync_cluster(_=Depends(require_admin), db: Session = Depends(get_db)
 
 
 @router.get("/dns/cluster/health")
-async def cluster_health(live: bool = False, _=Depends(require_admin),
+def cluster_health(live: bool = False, _=Depends(require_admin),
                          db: Session = Depends(get_db)):
     """
     Salud de sincronización del cluster: por cada zona compara el serial de la

@@ -82,7 +82,7 @@ def _validate_assignable(db: Session, domain: Domain, ipv6: str) -> None:
 
 
 @router.post("/domains/{domain_id}/ipv6", response_model=IPv6Response, status_code=status.HTTP_201_CREATED)
-async def assign_ipv6(
+def assign_ipv6(
     domain_id: int,
     data: IPv6Assign,
     current_user: User = Depends(require_auth),
@@ -168,7 +168,7 @@ async def assign_ipv6(
 
 
 @router.get("/domains/{domain_id}/ipv6", response_model=IPv6Response)
-async def get_ipv6(
+def get_ipv6(
     domain_id: int,
     current_user: User = Depends(require_auth),
     db: Session = Depends(get_db)
@@ -189,7 +189,7 @@ async def get_ipv6(
 
 
 @router.delete("/domains/{domain_id}/ipv6", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_ipv6(
+def delete_ipv6(
     domain_id: int,
     current_user: User = Depends(require_auth),
     db: Session = Depends(get_db)

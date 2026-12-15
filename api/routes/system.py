@@ -56,7 +56,7 @@ def _apps_enabled() -> bool:
 
 
 @router.get("/system/features")
-async def get_installed_features(current_user=Depends(require_auth)):
+def get_installed_features(current_user=Depends(require_auth)):
     """Componentes opcionales instalados en este servidor, más las funciones
     que el admin activa en Ajustes (apps = «Aplicaciones» para clientes)."""
     features = installed_features()
@@ -75,7 +75,7 @@ async def get_installed_features(current_user=Depends(require_auth)):
 
 
 @router.get("/system/stats")
-async def get_system_stats(
+def get_system_stats(
     current_user=Depends(require_admin),
     db: Session = Depends(get_db)
 ):
@@ -129,7 +129,7 @@ async def get_system_stats(
 
 
 @router.get("/system/services")
-async def list_services(
+def list_services(
     current_user=Depends(require_admin),
 ):
     """Lista todos los servicios detectados en el sistema"""
@@ -145,7 +145,7 @@ async def list_services(
 
 
 @router.get("/system/services/{service_name}/configs")
-async def get_service_config_list(
+def get_service_config_list(
     service_name: str,
     current_user=Depends(require_admin),
 ):
@@ -159,7 +159,7 @@ async def get_service_config_list(
 
 
 @router.get("/system/services/{service_name}/config/{file_label:path}")
-async def read_service_config(
+def read_service_config(
     service_name: str,
     file_label: str,
     current_user=Depends(require_admin),
@@ -177,7 +177,7 @@ async def read_service_config(
 
 
 @router.put("/system/services/{service_name}/config/{file_label:path}")
-async def write_service_config(
+def write_service_config(
     service_name: str,
     file_label: str,
     body: dict,
@@ -203,7 +203,7 @@ async def write_service_config(
 
 
 @router.post("/system/services/{service_name}/{action}")
-async def control_service(
+def control_service(
     service_name: str,
     action: str,
     current_user=Depends(require_admin),
@@ -255,7 +255,7 @@ async def control_service(
 # ─── Actualizaciones del sistema ─────────────────────────────────────────────
 
 @router.get("/system/updates")
-async def get_system_updates(
+def get_system_updates(
     current_user=Depends(require_admin),
 ):
     """
@@ -530,7 +530,7 @@ def _compare_versions(current: str, latest: str) -> str:
 
 
 @router.get("/system/versions")
-async def get_system_versions(current_user=Depends(require_admin)):
+def get_system_versions(current_user=Depends(require_admin)):
     """
     Devuelve versiones instaladas de los componentes principales.
     """
@@ -600,7 +600,7 @@ async def get_system_versions(current_user=Depends(require_admin)):
 # Visor de logs del servidor (admin)
 # ─────────────────────────────────────────────────────────────────────────────
 @router.get("/system/logs/catalog")
-async def logs_catalog(current_user=Depends(require_admin)):
+def logs_catalog(current_user=Depends(require_admin)):
     """Lista de logs disponibles en este servidor (catálogo curado + por dominio)."""
     from scripts import log_viewer
     catalog = log_viewer.catalog()
@@ -608,7 +608,7 @@ async def logs_catalog(current_user=Depends(require_admin)):
 
 
 @router.get("/system/logs")
-async def read_system_log(
+def read_system_log(
     key: str,
     lines: int = 300,
     search: str = "",
@@ -627,7 +627,7 @@ async def read_system_log(
 
 
 @router.get("/system/logs/domain/{domain_id}")
-async def read_domain_log(
+def read_domain_log(
     domain_id: int,
     which: str = "error",   # error | access
     lines: int = 300,
@@ -688,7 +688,7 @@ def panel_update_status(current_user: User = Depends(require_admin)):
 
 
 @router.post("/system/panel-update/auto")
-async def panel_update_auto(enabled: bool = True, hour: int = 4, current_user: User = Depends(require_admin)):
+def panel_update_auto(enabled: bool = True, hour: int = 4, current_user: User = Depends(require_admin)):
     """Activa/desactiva la auto-actualizacion diaria del panel por cron."""
     from scripts import panel_updater
     state = panel_updater.set_autoupdate(enabled, hour)

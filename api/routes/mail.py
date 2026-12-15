@@ -600,7 +600,7 @@ def _dns_set_webmail_record(domain_name: str, db: Session, present: bool) -> boo
 # ─────────────────────────────────────────────────────────────────────────────
 
 @router.get("/mail/domains", response_model=List[MailDomainListItem])
-async def list_mail_domains(
+def list_mail_domains(
     current_user=Depends(require_auth),
     db: Session = Depends(get_db),
 ):
@@ -647,7 +647,7 @@ async def list_mail_domains(
 
 
 @router.get("/mail/domains/{domain_id}/disk")
-async def get_mail_domain_disk(
+def get_mail_domain_disk(
     domain_id: int,
     refresh: bool = False,
     current_user=Depends(require_auth),
@@ -678,7 +678,7 @@ async def get_mail_domain_disk(
 
 
 @router.post("/mail/domains/refresh-disk")
-async def refresh_mail_disk(
+def refresh_mail_disk(
     current_user=Depends(require_auth),
     db: Session = Depends(get_db),
 ):
@@ -711,7 +711,7 @@ async def refresh_mail_disk(
 
 @router.post("/mail/domains", response_model=MailDomainResponse,
              status_code=status.HTTP_201_CREATED)
-async def create_mail_domain(
+def create_mail_domain(
     data: MailDomainCreate,
     current_user=Depends(require_auth),
     db: Session = Depends(get_db),
@@ -840,7 +840,7 @@ def _deactivate_webmail(domain_name: str, db: Session, destroy: bool = False) ->
 
 
 @router.get("/mail/domains/{domain_id}", response_model=MailDomainResponse)
-async def get_mail_domain(
+def get_mail_domain(
     domain_id: int,
     current_user=Depends(require_auth),
     db: Session = Depends(get_db),
@@ -852,7 +852,7 @@ async def get_mail_domain(
 
 
 @router.put("/mail/domains/{domain_id}", response_model=MailDomainResponse)
-async def update_mail_domain(
+def update_mail_domain(
     domain_id: int,
     data: MailDomainUpdate,
     current_user=Depends(require_auth),
@@ -900,7 +900,7 @@ async def update_mail_domain(
 
 @router.delete("/mail/domains/{domain_id}",
                status_code=status.HTTP_204_NO_CONTENT)
-async def delete_mail_domain(
+def delete_mail_domain(
     domain_id: int,
     current_user=Depends(require_auth),
     db: Session = Depends(get_db),
@@ -962,7 +962,7 @@ async def delete_mail_domain(
 # ─────────────────────────────────────────────────────────────────────────────
 
 @router.get("/mail/domains/{domain_id}/webmail")
-async def get_webmail_status(
+def get_webmail_status(
     domain_id: int,
     current_user=Depends(require_auth),
     db: Session = Depends(get_db),
@@ -999,7 +999,7 @@ async def get_webmail_status(
 
 
 @router.post("/mail/domains/{domain_id}/webmail")
-async def set_webmail(
+def set_webmail(
     domain_id: int,
     enabled: bool = True,
     current_user=Depends(require_auth),
@@ -1062,7 +1062,7 @@ def _apply_domain_sender_ip(md, db):
 
 
 @router.get("/mail/domains/{domain_id}/out-ip")
-async def get_mail_out_ip(domain_id: int, current_user=Depends(require_auth),
+def get_mail_out_ip(domain_id: int, current_user=Depends(require_auth),
                           db: Session = Depends(get_db)):
     """Preferencia de IP de salida SMTP del dominio + si tiene IPv6 disponible."""
     md = _get_mail_domain_or_404(domain_id, db)
@@ -1157,7 +1157,7 @@ class MailOutIpRequest(_BM):
 
 
 @router.post("/mail/domains/{domain_id}/out-ip")
-async def set_mail_out_ip(domain_id: int, data: MailOutIpRequest,
+def set_mail_out_ip(domain_id: int, data: MailOutIpRequest,
                           current_user=Depends(require_auth),
                           db: Session = Depends(get_db)):
     """Cambia la preferencia de IP de salida SMTP del dominio (ipv4/ipv6).
@@ -1202,7 +1202,7 @@ async def set_mail_out_ip(domain_id: int, data: MailOutIpRequest,
 
 
 @router.post("/mail/domains/{domain_id}/webmail/ssl", status_code=status.HTTP_202_ACCEPTED)
-async def issue_webmail_ssl(
+def issue_webmail_ssl(
     domain_id: int,
     background_tasks: BackgroundTasks,
     current_user=Depends(require_auth),
@@ -1233,7 +1233,7 @@ async def issue_webmail_ssl(
 
 
 @router.get("/mail/domains/{domain_id}/webmail/ssl")
-async def get_webmail_ssl_progress(
+def get_webmail_ssl_progress(
     domain_id: int,
     current_user=Depends(require_auth),
     db: Session = Depends(get_db),
@@ -1259,7 +1259,7 @@ class DomainRelayRequest(_BM):
 
 
 @router.get("/mail/domains/{domain_id}/relay")
-async def get_domain_relay(domain_id: int, current_user=Depends(require_auth),
+def get_domain_relay(domain_id: int, current_user=Depends(require_auth),
                            db: Session = Depends(get_db)):
     """Relay SMTP propio del dominio (override del global). Sin la contraseña."""
     md = _get_mail_domain_or_404(domain_id, db)
@@ -1279,7 +1279,7 @@ async def get_domain_relay(domain_id: int, current_user=Depends(require_auth),
 
 
 @router.post("/mail/domains/{domain_id}/relay")
-async def set_domain_relay(domain_id: int, data: DomainRelayRequest,
+def set_domain_relay(domain_id: int, data: DomainRelayRequest,
                            current_user=Depends(require_auth),
                            db: Session = Depends(get_db)):
     """Configura o quita el relay SMTP propio de este dominio."""
@@ -1324,7 +1324,7 @@ async def set_domain_relay(domain_id: int, data: DomainRelayRequest,
 # ─────────────────────────────────────────────────────────────────────────────
 
 @router.get("/mail/domains/{domain_id}/tls")
-async def get_mail_tls(domain_id: int, current_user=Depends(require_auth),
+def get_mail_tls(domain_id: int, current_user=Depends(require_auth),
                        db: Session = Depends(get_db)):
     """Estado del TLS propio del dominio: activo, cert válido, DNS, host."""
     md = _get_mail_domain_or_404(domain_id, db)
@@ -1341,7 +1341,7 @@ async def get_mail_tls(domain_id: int, current_user=Depends(require_auth),
 
 
 @router.post("/mail/domains/{domain_id}/tls")
-async def set_mail_tls(domain_id: int, enabled: bool = True,
+def set_mail_tls(domain_id: int, enabled: bool = True,
                        current_user=Depends(require_auth),
                        db: Session = Depends(get_db)):
     """
@@ -1393,7 +1393,7 @@ async def set_mail_tls(domain_id: int, enabled: bool = True,
 # Antivirus ClamAV por dominio
 # ─────────────────────────────────────────────────────────────────────────────
 @router.get("/mail/domains/{domain_id}/antivirus")
-async def get_mail_antivirus(domain_id: int, current_user=Depends(require_auth),
+def get_mail_antivirus(domain_id: int, current_user=Depends(require_auth),
                              db: Session = Depends(get_db)):
     """Estado del antivirus del dominio + método del servidor.
 
@@ -1419,7 +1419,7 @@ async def get_mail_antivirus(domain_id: int, current_user=Depends(require_auth),
 
 
 @router.post("/mail/domains/{domain_id}/antivirus")
-async def set_mail_antivirus(domain_id: int, enabled: bool = True,
+def set_mail_antivirus(domain_id: int, enabled: bool = True,
                              current_user=Depends(require_auth),
                              db: Session = Depends(get_db)):
     """Activa/desactiva el antivirus (rechazo de correo con virus) del dominio."""
@@ -1447,7 +1447,7 @@ async def set_mail_antivirus(domain_id: int, enabled: bool = True,
 
 
 @router.get("/mail/domains/{domain_id}/greylist")
-async def get_mail_greylist(domain_id: int, current_user=Depends(require_auth),
+def get_mail_greylist(domain_id: int, current_user=Depends(require_auth),
                             db: Session = Depends(get_db)):
     """Estado del greylisting del dominio + si está activo a nivel de servidor."""
     md = _get_mail_domain_or_404(domain_id, db)
@@ -1464,7 +1464,7 @@ async def get_mail_greylist(domain_id: int, current_user=Depends(require_auth),
 
 
 @router.post("/mail/domains/{domain_id}/greylist")
-async def set_mail_greylist(domain_id: int, enabled: bool = True,
+def set_mail_greylist(domain_id: int, enabled: bool = True,
                             current_user=Depends(require_auth),
                             db: Session = Depends(get_db)):
     """Activa/desactiva el greylisting (retraso anti-spam) SOLO de este dominio.
@@ -1546,7 +1546,7 @@ def get_mail_routing_status(domain_id: int, current_user=Depends(require_auth),
 
 
 @router.get("/mail/greylisting")
-async def get_global_greylisting(current_user=Depends(require_admin),
+def get_global_greylisting(current_user=Depends(require_admin),
                                  db: Session = Depends(get_db)):
     """[Admin] Estado del greylisting global del servidor."""
     from api.models.models_settings import Settings
@@ -1555,7 +1555,7 @@ async def get_global_greylisting(current_user=Depends(require_admin),
 
 
 @router.put("/mail/greylisting")
-async def set_global_greylisting(enabled: bool = True,
+def set_global_greylisting(enabled: bool = True,
                                  current_user=Depends(require_admin),
                                  db: Session = Depends(get_db)):
     """[Admin] Activa/desactiva el greylisting para TODO el servidor.
@@ -1581,7 +1581,7 @@ async def set_global_greylisting(enabled: bool = True,
 # ─── Tamaño máximo de mensaje (global) ────────────────────────────────────────
 
 @router.get("/mail/message-size-limit")
-async def get_message_size_limit(current_user=Depends(require_admin)):
+def get_message_size_limit(current_user=Depends(require_admin)):
     """[Admin] Tope de tamaño por mensaje del servidor (message_size_limit)."""
     from scripts.mail_manager import MailManager
     res = MailManager().get_message_size_limit()
@@ -1597,7 +1597,7 @@ async def get_message_size_limit(current_user=Depends(require_admin)):
 
 
 @router.put("/mail/message-size-limit")
-async def set_message_size_limit(mb: int, current_user=Depends(require_admin)):
+def set_message_size_limit(mb: int, current_user=Depends(require_admin)):
     """[Admin] Fija el tope de tamaño por mensaje (en MB) para TODO el servidor.
 
     Afecta a lo que aceptan tanto la recepción (MX) como el envío. Postfix se
@@ -1620,7 +1620,7 @@ async def set_message_size_limit(mb: int, current_user=Depends(require_admin)):
 # ─── Mover spam a Junk (global + por dominio) ─────────────────────────────────
 
 @router.get("/mail/domains/{domain_id}/spam-to-junk")
-async def get_mail_spam_to_junk(domain_id: int, current_user=Depends(require_auth),
+def get_mail_spam_to_junk(domain_id: int, current_user=Depends(require_auth),
                                 db: Session = Depends(get_db)):
     """Estado de 'mover spam a Junk' del dominio + si está activo globalmente."""
     md = _get_mail_domain_or_404(domain_id, db)
@@ -1636,7 +1636,7 @@ async def get_mail_spam_to_junk(domain_id: int, current_user=Depends(require_aut
 
 
 @router.post("/mail/domains/{domain_id}/spam-to-junk")
-async def set_mail_spam_to_junk(domain_id: int, enabled: bool = True,
+def set_mail_spam_to_junk(domain_id: int, enabled: bool = True,
                                 current_user=Depends(require_auth),
                                 db: Session = Depends(get_db)):
     """Activa/desactiva el envío de spam a la carpeta Junk SOLO de este dominio.
@@ -1655,7 +1655,7 @@ async def set_mail_spam_to_junk(domain_id: int, enabled: bool = True,
 
 
 @router.get("/mail/spam-to-junk")
-async def get_global_spam_to_junk(current_user=Depends(require_admin),
+def get_global_spam_to_junk(current_user=Depends(require_admin),
                                   db: Session = Depends(get_db)):
     """[Admin] Estado global de 'mover spam a Junk'."""
     from api.models.models_settings import Settings
@@ -1664,7 +1664,7 @@ async def get_global_spam_to_junk(current_user=Depends(require_admin),
 
 
 @router.put("/mail/spam-to-junk")
-async def set_global_spam_to_junk(enabled: bool = True,
+def set_global_spam_to_junk(enabled: bool = True,
                                   current_user=Depends(require_admin),
                                   db: Session = Depends(get_db)):
     """[Admin] Activa/desactiva mover el spam a la carpeta Junk para TODO el
@@ -1689,7 +1689,7 @@ async def set_global_spam_to_junk(enabled: bool = True,
 # Antivirus — estado global del servidor, firmas y modo milter (admin)
 # ─────────────────────────────────────────────────────────────────────────────
 @router.get("/mail/antivirus/status")
-async def antivirus_status(current_user=Depends(require_auth)):
+def antivirus_status(current_user=Depends(require_auth)):
     """Estado global del antivirus del servidor: método, firmas y, en modo
     milter, si el escaneo global está activo."""
     from scripts import antivirus_manager as av
@@ -1706,7 +1706,7 @@ async def antivirus_status(current_user=Depends(require_auth)):
 
 
 @router.post("/mail/antivirus/update-signatures")
-async def antivirus_update_signatures(current_user=Depends(require_admin)):
+def antivirus_update_signatures(current_user=Depends(require_admin)):
     """Fuerza una actualización de las firmas de virus (botón 'Actualizar ahora').
     Solo admin."""
     from scripts import antivirus_manager as av
@@ -1721,7 +1721,7 @@ async def antivirus_update_signatures(current_user=Depends(require_admin)):
 
 
 @router.post("/mail/antivirus/milter")
-async def antivirus_set_milter(enabled: bool = True,
+def antivirus_set_milter(enabled: bool = True,
                                current_user=Depends(require_admin)):
     """Activa/desactiva el antivirus GLOBAL vía clamav-milter. Solo aplica en
     servidores en modo 'milter' (sin SSSE3). Solo admin."""
@@ -1741,7 +1741,7 @@ async def antivirus_set_milter(enabled: bool = True,
 
 
 @router.post("/mail/domains/{domain_id}/dns-fix")
-async def fix_mail_dns(
+def fix_mail_dns(
     domain_id: int,
     current_user=Depends(require_auth),
     db: Session = Depends(get_db),
@@ -1765,7 +1765,7 @@ async def fix_mail_dns(
 # ─────────────────────────────────────────────────────────────────────────────
 
 @router.post("/mail/domains/{domain_id}/dkim", response_model=DkimResponse)
-async def generate_dkim(
+def generate_dkim(
     domain_id: int,
     data: DkimGenerateRequest = DkimGenerateRequest(),
     current_user=Depends(require_auth),
@@ -1818,7 +1818,7 @@ async def generate_dkim(
 
 @router.delete("/mail/domains/{domain_id}/dkim",
                status_code=status.HTTP_204_NO_CONTENT)
-async def remove_dkim(
+def remove_dkim(
     domain_id: int,
     current_user=Depends(require_auth),
     db: Session = Depends(get_db),
@@ -1844,7 +1844,7 @@ async def remove_dkim(
 
 
 @router.get("/mail/domains/{domain_id}/dkim", response_model=DkimResponse)
-async def get_dkim_info(
+def get_dkim_info(
     domain_id: int,
     current_user=Depends(require_auth),
     db: Session = Depends(get_db),
@@ -1876,7 +1876,7 @@ async def get_dkim_info(
 
 @router.get("/mail/domains/{domain_id}/mailboxes",
             response_model=List[MailboxResponse])
-async def list_mailboxes(
+def list_mailboxes(
     domain_id: int,
     current_user=Depends(require_auth),
     db: Session = Depends(get_db),
@@ -1905,7 +1905,7 @@ async def list_mailboxes(
 
 
 @router.get("/mail/domains/{domain_id}/send-usage")
-async def mailboxes_send_usage(
+def mailboxes_send_usage(
     domain_id: int,
     current_user=Depends(require_auth),
     db: Session = Depends(get_db),
@@ -1945,7 +1945,7 @@ async def mailboxes_send_usage(
 @router.post("/mail/domains/{domain_id}/mailboxes",
              response_model=MailboxResponse,
              status_code=status.HTTP_201_CREATED)
-async def create_mailbox(
+def create_mailbox(
     domain_id: int,
     data: MailboxCreate,
     current_user=Depends(require_auth),
@@ -2049,7 +2049,7 @@ async def create_mailbox(
 
 @router.put("/mail/domains/{domain_id}/mailboxes/{mailbox_id}",
             response_model=MailboxResponse)
-async def update_mailbox(
+def update_mailbox(
     domain_id:  int,
     mailbox_id: int,
     data:       MailboxUpdate,
@@ -2225,7 +2225,7 @@ async def update_mailbox(
 
 @router.delete("/mail/domains/{domain_id}/mailboxes/{mailbox_id}",
                status_code=status.HTTP_204_NO_CONTENT)
-async def delete_mailbox(
+def delete_mailbox(
     domain_id:  int,
     mailbox_id: int,
     current_user=Depends(require_auth),
@@ -2274,7 +2274,7 @@ async def delete_mailbox(
 
 @router.get("/mail/domains/{domain_id}/aliases",
             response_model=List[MailAliasResponse])
-async def list_aliases(
+def list_aliases(
     domain_id: int,
     current_user=Depends(require_auth),
     db: Session = Depends(get_db),
@@ -2288,7 +2288,7 @@ async def list_aliases(
 @router.post("/mail/domains/{domain_id}/aliases",
              response_model=MailAliasResponse,
              status_code=status.HTTP_201_CREATED)
-async def create_alias(
+def create_alias(
     domain_id: int,
     data: MailAliasCreate,
     current_user=Depends(require_auth),
@@ -2337,7 +2337,7 @@ async def create_alias(
 
 @router.delete("/mail/domains/{domain_id}/aliases/{alias_id}",
                status_code=status.HTTP_204_NO_CONTENT)
-async def delete_alias(
+def delete_alias(
     domain_id: int,
     alias_id:  int,
     current_user=Depends(require_auth),
@@ -2379,7 +2379,7 @@ async def delete_alias(
 # ─────────────────────────────────────────────────────────────────────────────
 
 @router.get("/mail/domains/{domain_id}/spam", response_model=SpamSettingsResponse)
-async def get_spam_settings(
+def get_spam_settings(
     domain_id: int,
     current_user=Depends(require_auth),
     db: Session = Depends(get_db)
@@ -2423,7 +2423,7 @@ def _global_spam_thresholds() -> dict:
 
 
 @router.put("/mail/domains/{domain_id}/spam", response_model=SpamSettingsResponse)
-async def update_spam_settings(
+def update_spam_settings(
     domain_id: int,
     payload: SpamSettingsUpdate,
     current_user=Depends(require_auth),
@@ -2462,7 +2462,7 @@ async def update_spam_settings(
 
 
 @router.get("/mail/spam/stats", response_model=SpamStatsResponse)
-async def get_global_spam_stats(current_user=Depends(require_admin)):
+def get_global_spam_stats(current_user=Depends(require_admin)):
     """Estadísticas globales de Rspamd (solo admin)"""
     try:
         from scripts.rspamd_manager import RspamdManager
@@ -2476,7 +2476,7 @@ async def get_global_spam_stats(current_user=Depends(require_admin)):
 # ─────────────────────────────────────────────────────────────────────────────
 
 @router.get("/mail/roundcube/status", response_model=RoundcubeStatusResponse)
-async def get_roundcube_status(current_user=Depends(require_auth)):
+def get_roundcube_status(current_user=Depends(require_auth)):
     """
     Indica si Roundcube está instalado y la URL base del webmail.
     El frontend usa esta info para mostrar (o no) el botón de webmail.
@@ -2491,7 +2491,7 @@ async def get_roundcube_status(current_user=Depends(require_auth)):
     response_model=WebmailTokenResponse,
     status_code=status.HTTP_201_CREATED,
 )
-async def create_webmail_token(
+def create_webmail_token(
     domain_id:  int,
     mailbox_id: int,
     current_user=Depends(require_auth),
@@ -2572,7 +2572,7 @@ async def create_webmail_token(
 
 
 @router.get("/internal/webmail-token/{token}")
-async def validate_webmail_token(
+def validate_webmail_token(
     token: str,
     request: Request,
     db: Session = Depends(get_db),
@@ -2726,7 +2726,7 @@ def _autodiscover_xml(domain: str, mail_host: str) -> str:
 
 @router.get("/.well-known/autoconfig/mail/config-v1.1.xml", include_in_schema=False)
 @router.get("/mail/config-v1.1.xml", include_in_schema=False)
-async def thunderbird_autoconfig(request: Request, db: Session = Depends(get_db)):
+def thunderbird_autoconfig(request: Request, db: Session = Depends(get_db)):
     """Autoconfig para Thunderbird y clientes compatibles Mozilla"""
     domain = _domain_from_request(request)
     xml = _autoconfig_xml(domain, _mail_server_hostname())
@@ -2737,7 +2737,7 @@ async def thunderbird_autoconfig(request: Request, db: Session = Depends(get_db)
 @router.get("/autodiscover/autodiscover.xml", include_in_schema=False)
 @router.post("/Autodiscover/Autodiscover.xml", include_in_schema=False)
 @router.get("/Autodiscover/Autodiscover.xml", include_in_schema=False)
-async def outlook_autodiscover(request: Request, db: Session = Depends(get_db)):
+def outlook_autodiscover(request: Request, db: Session = Depends(get_db)):
     """Autodiscover para Outlook y clientes Microsoft"""
     domain = _domain_from_request(request)
     xml = _autodiscover_xml(domain, _mail_server_hostname())
@@ -3242,7 +3242,7 @@ def _parse_mail_log(raw_lines: list[str], domain_filter: Optional[str] = None,
 
 
 @router.get("/mail/logs")
-async def get_mail_logs(
+def get_mail_logs(
     domain: Optional[str] = None,
     lines: int = 500,
     current_user=Depends(require_auth),
@@ -3269,7 +3269,7 @@ async def get_mail_logs(
 
 
 @router.get("/mail/account-alerts")
-async def mail_account_alerts(
+def mail_account_alerts(
     current_user=Depends(require_auth),
     db: Session = Depends(get_db),
 ):
@@ -3328,7 +3328,7 @@ def _monitor_raw_for_day(day: str):
 
 
 @router.get("/mail/monitor")
-async def mail_monitor(
+def mail_monitor(
     date: Optional[str] = None,
     domain: Optional[str] = None,
     search: Optional[str] = None,
@@ -3363,7 +3363,7 @@ async def mail_monitor(
 
 
 @router.get("/mail/domains/{domain_id}/logs")
-async def get_domain_mail_logs(
+def get_domain_mail_logs(
     domain_id: int,
     lines: int = 500,
     current_user=Depends(require_auth),
@@ -3389,7 +3389,7 @@ async def get_domain_mail_logs(
 
 
 @router.post("/mail/domains/{domain_id}/suspend")
-async def suspend_mail_domain_endpoint(
+def suspend_mail_domain_endpoint(
     domain_id: int,
     current_user=Depends(require_admin),
     db: Session = Depends(get_db),
@@ -3403,7 +3403,7 @@ async def suspend_mail_domain_endpoint(
 
 
 @router.post("/mail/domains/{domain_id}/unsuspend")
-async def unsuspend_mail_domain_endpoint(
+def unsuspend_mail_domain_endpoint(
     domain_id: int,
     current_user=Depends(require_admin),
     db: Session = Depends(get_db),
@@ -3425,7 +3425,7 @@ async def unsuspend_mail_domain_endpoint(
 # (con el valor exacto a copiar) y verificamos en vivo cuáles ya están.
 
 @router.get("/mail/server-deliverability")
-async def get_server_deliverability(current_user=Depends(require_admin),
+def get_server_deliverability(current_user=Depends(require_admin),
                                     db: Session = Depends(get_db)):
     """[Admin] Diagnóstico de autenticación del correo del propio servidor.
 
@@ -3447,7 +3447,7 @@ async def get_server_deliverability(current_user=Depends(require_admin),
 
 
 @router.post("/mail/server-deliverability/generate-dkim")
-async def generate_server_dkim(current_user=Depends(require_admin),
+def generate_server_dkim(current_user=Depends(require_admin),
                                db: Session = Depends(get_db)):
     """[Admin] Genera (si no existe) la clave DKIM del dominio del servidor.
 

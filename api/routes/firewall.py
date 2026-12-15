@@ -33,7 +33,7 @@ logger = logging.getLogger(__name__)
 # CRUD
 # ─────────────────────────────────────────────────────────────────────────────
 @router.get("/firewall/rules", response_model=List[FirewallRuleResponse])
-async def list_rules(
+def list_rules(
     only_active: bool = False,
     db:          Session = Depends(get_db),
     _:           dict   = Depends(require_admin),
@@ -49,7 +49,7 @@ async def list_rules(
     response_model=FirewallRuleResponse,
     status_code=status.HTTP_201_CREATED,
 )
-async def create_rule(
+def create_rule(
     payload: FirewallRuleCreate,
     request: Request,
     db:      Session = Depends(get_db),
@@ -83,7 +83,7 @@ async def create_rule(
 
 
 @router.put("/firewall/rules/{rule_id}", response_model=FirewallRuleResponse)
-async def update_rule(
+def update_rule(
     rule_id: int,
     payload: FirewallRuleUpdate,
     request: Request,
@@ -113,7 +113,7 @@ async def update_rule(
 
 
 @router.delete("/firewall/rules/{rule_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_rule(
+def delete_rule(
     rule_id: int,
     request: Request,
     db:      Session = Depends(get_db),
@@ -139,7 +139,7 @@ async def delete_rule(
 # Apply (regenera svqpanel-rules.nft + nft -f)
 # ─────────────────────────────────────────────────────────────────────────────
 @router.post("/firewall/apply", response_model=FirewallApplyResponse)
-async def apply_rules(
+def apply_rules(
     request: Request,
     db:      Session = Depends(get_db),
     user:    dict    = Depends(require_admin),
@@ -232,7 +232,7 @@ def _ensure_admin_whitelist(db: Session, request: Request, user) -> Optional[str
 # Status
 # ─────────────────────────────────────────────────────────────────────────────
 @router.get("/firewall/status", response_model=FirewallStatusResponse)
-async def firewall_status(
+def firewall_status(
     db: Session = Depends(get_db),
     _:  dict    = Depends(require_admin),
 ):
@@ -284,7 +284,7 @@ async def firewall_status(
 # Puertos del sistema (lee el firewall REAL del kernel, no la BD)
 # ─────────────────────────────────────────────────────────────────────────────
 @router.get("/firewall/system-ports")
-async def firewall_system_ports(_: dict = Depends(require_admin)):
+def firewall_system_ports(_: dict = Depends(require_admin)):
     """
     Política de la cadena input + puertos base del sistema (de los sets
     base_tcp_ports/base_udp_ports), indicando cuáles están abiertos, su servicio
@@ -328,7 +328,7 @@ class SystemPortToggle(BaseModel):
 
 
 @router.post("/firewall/system-ports/{proto}/{port}")
-async def toggle_system_port(
+def toggle_system_port(
     proto: str,
     port: int,
     payload: SystemPortToggle,

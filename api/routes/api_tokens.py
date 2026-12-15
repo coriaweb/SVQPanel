@@ -142,7 +142,7 @@ def _check_access(current: User, token: ApiToken):
 
 # ── Endpoints ─────────────────────────────────────────────────────────────────
 @router.get("/tokens", response_model=List[ApiTokenResponse], tags=["API Tokens"])
-async def list_tokens(
+def list_tokens(
     user_id: Optional[int] = None,
     current: User = Depends(require_auth),
     db: Session = Depends(get_db),
@@ -162,7 +162,7 @@ async def list_tokens(
 
 
 @router.post("/tokens", response_model=ApiTokenCreated, status_code=201, tags=["API Tokens"])
-async def create_token(
+def create_token(
     payload: ApiTokenCreate,
     current: User = Depends(forbid_impersonation),
     db: Session = Depends(get_db),
@@ -202,7 +202,7 @@ async def create_token(
 
 
 @router.put("/tokens/{token_id}", response_model=ApiTokenResponse, tags=["API Tokens"])
-async def update_token(
+def update_token(
     token_id: int,
     payload: ApiTokenUpdate,
     current: User = Depends(require_auth),
@@ -259,7 +259,7 @@ async def update_token(
 
 
 @router.delete("/tokens/{token_id}", tags=["API Tokens"])
-async def revoke_token(
+def revoke_token(
     token_id: int,
     current: User = Depends(require_auth),
     db: Session = Depends(get_db),

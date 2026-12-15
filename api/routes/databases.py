@@ -263,7 +263,7 @@ def _assert_can_manage(current_user: User, owner_id: int, db: Session):
 # ── Endpoints ─────────────────────────────────────────────────────────────────
 
 @router.get("/databases/info", tags=["Databases"])
-async def get_databases_info():
+def get_databases_info():
     """Obtiene información sobre MariaDB (versión, estado)"""
     if not MARIADB_ENABLED:
         return {"enabled": False, "version": None}
@@ -1404,7 +1404,7 @@ class RemoteHostIn(_BaseModel):
 
 
 @router.get("/databases/{db_id}/remote-hosts")
-async def list_remote_hosts(db_id: int,
+def list_remote_hosts(db_id: int,
                             current_user: User = Depends(get_current_user),
                             db: Session = Depends(get_db)):
     """IPs autorizadas a conectar remotamente a esta BD + datos de conexión."""
@@ -1422,7 +1422,7 @@ async def list_remote_hosts(db_id: int,
 
 
 @router.post("/databases/{db_id}/remote-hosts")
-async def add_remote_host(db_id: int, payload: RemoteHostIn,
+def add_remote_host(db_id: int, payload: RemoteHostIn,
                           current_user: User = Depends(get_current_user),
                           db: Session = Depends(get_db)):
     """Autoriza una IP: crea usuario @'IP', abre el 3306 a esa IP en el firewall
@@ -1475,7 +1475,7 @@ async def add_remote_host(db_id: int, payload: RemoteHostIn,
 
 
 @router.delete("/databases/{db_id}/remote-hosts/{ip}")
-async def remove_remote_host(db_id: int, ip: str,
+def remove_remote_host(db_id: int, ip: str,
                              current_user: User = Depends(get_current_user),
                              db: Session = Depends(get_db)):
     """Revoca una IP: borra el usuario @'IP', la quita del firewall y, si era la

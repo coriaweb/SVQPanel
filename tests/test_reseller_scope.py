@@ -29,6 +29,9 @@ from api.utils import scope
 
 
 def run(coro):
+    # Los endpoints son `def` (0.301.0): llega ya el resultado, no una corrutina.
+    if not asyncio.iscoroutine(coro):
+        return coro
     return asyncio.new_event_loop().run_until_complete(coro)
 
 

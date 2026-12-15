@@ -1777,7 +1777,7 @@ async def migration_import(
 
 
 @router.get("/migrations/jobs")
-async def migration_active_jobs(
+def migration_active_jobs(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_admin),
 ):
@@ -1799,7 +1799,7 @@ async def migration_active_jobs(
 
 
 @router.get("/migrations/jobs/{job_id}")
-async def migration_job_status(
+def migration_job_status(
     job_id: int,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_admin),

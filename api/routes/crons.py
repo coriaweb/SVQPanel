@@ -75,7 +75,7 @@ def _cron_to_response(cron: CronJob, db: Session) -> dict:
 # ─────────────────────────────────────────────────────────────────────────────
 
 @router.get("/crons", response_model=list[CronJobResponse])
-async def list_crons(
+def list_crons(
     user_id: int | None = None,
     current_user: User = Depends(require_auth),
     db: Session = Depends(get_db),
@@ -95,7 +95,7 @@ async def list_crons(
 
 
 @router.post("/crons", response_model=CronJobResponse, status_code=status.HTTP_201_CREATED)
-async def create_cron(
+def create_cron(
     payload: CronJobCreate,
     current_user: User = Depends(require_auth),
     db: Session = Depends(get_db),
@@ -284,7 +284,7 @@ def test_cron_command(  # def (no async): bloquea hasta 60 s → threadpool
 
 
 @router.get("/crons/last-runs")
-async def crons_last_runs(
+def crons_last_runs(
     current_user: User = Depends(require_auth),
     db: Session = Depends(get_db),
 ):
@@ -319,7 +319,7 @@ async def crons_last_runs(
 
 
 @router.get("/crons/{cron_id}", response_model=CronJobResponse)
-async def get_cron(
+def get_cron(
     cron_id: int,
     current_user: User = Depends(require_auth),
     db: Session = Depends(get_db),
@@ -330,7 +330,7 @@ async def get_cron(
 
 
 @router.put("/crons/{cron_id}", response_model=CronJobResponse)
-async def update_cron(
+def update_cron(
     cron_id: int,
     payload: CronJobUpdate,
     current_user: User = Depends(require_auth),
@@ -380,7 +380,7 @@ async def update_cron(
 
 
 @router.delete("/crons/{cron_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_cron(
+def delete_cron(
     cron_id: int,
     current_user: User = Depends(require_auth),
     db: Session = Depends(get_db),
@@ -405,7 +405,7 @@ async def delete_cron(
 
 
 @router.post("/crons/{cron_id}/toggle", response_model=CronJobResponse)
-async def toggle_cron(
+def toggle_cron(
     cron_id: int,
     current_user: User = Depends(require_auth),
     db: Session = Depends(get_db),
@@ -467,7 +467,7 @@ def run_cron_now(  # def (no async): el subprocess bloquea; así va al threadpoo
 
 
 @router.get("/crons/{cron_id}/runs")
-async def cron_runs(
+def cron_runs(
     cron_id: int,
     current_user: User = Depends(require_auth),
     db: Session = Depends(get_db),

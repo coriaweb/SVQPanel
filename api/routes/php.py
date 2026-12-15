@@ -50,7 +50,7 @@ class PHPUpdateRequest(BaseModel):
 # ──────────────────────────── Estado de versiones ────────────────────────────
 
 @router.get("/php/versions/status", response_model=PHPVersionsStatusResponse)
-async def get_php_versions_status(
+def get_php_versions_status(
     current_user: User = Depends(require_admin),
     db: Session = Depends(get_db)
 ):
@@ -86,7 +86,7 @@ async def get_php_versions_status(
 
 
 @router.get("/php/versions", response_model=PHPVersionsResponse)
-async def get_php_versions(current_user: User = Depends(require_auth)):
+def get_php_versions(current_user: User = Depends(require_auth)):
     """
     Obtener versiones PHP disponibles (instaladas y corriendo).
     Usadas en los selectores de versión al crear dominios.
@@ -111,7 +111,7 @@ async def get_php_versions(current_user: User = Depends(require_auth)):
 # ──────────────────────────── Instalar versión ───────────────────────────────
 
 @router.post("/php/versions/{version}/install")
-async def install_php_version(
+def install_php_version(
     version: str,
     current_user: User = Depends(require_admin)
 ):
@@ -141,7 +141,7 @@ async def install_php_version(
 # ──────────────────────────── Habilitar versión ──────────────────────────────
 
 @router.post("/php/versions/{version}/enable")
-async def enable_php_version(
+def enable_php_version(
     version: str,
     current_user: User = Depends(require_admin)
 ):
@@ -174,7 +174,7 @@ async def enable_php_version(
 # ──────────────────────────── Deshabilitar versión ───────────────────────────
 
 @router.post("/php/versions/{version}/disable")
-async def disable_php_version(
+def disable_php_version(
     version: str,
     current_user: User = Depends(require_admin)
 ):
@@ -204,7 +204,7 @@ async def disable_php_version(
 # ──────────────────────────── Desinstalar versión ────────────────────────────
 
 @router.delete("/php/versions/{version}")
-async def uninstall_php_version(
+def uninstall_php_version(
     version: str,
     current_user: User = Depends(require_admin),
     db: Session = Depends(get_db)
@@ -241,7 +241,7 @@ async def uninstall_php_version(
 # ──────────────────────────── Extensiones por versión ────────────────────────
 
 @router.get("/php/versions/{version}/extensions")
-async def list_php_extensions(
+def list_php_extensions(
     version: str,
     current_user: User = Depends(require_admin)
 ):
@@ -261,7 +261,7 @@ async def list_php_extensions(
 
 
 @router.post("/php/versions/{version}/extensions/{ext}")
-async def install_php_extension(
+def install_php_extension(
     version: str,
     ext: str,
     current_user: User = Depends(require_admin)
@@ -282,7 +282,7 @@ async def install_php_extension(
 
 
 @router.delete("/php/versions/{version}/extensions/{ext}")
-async def remove_php_extension(
+def remove_php_extension(
     version: str,
     ext: str,
     current_user: User = Depends(require_admin)
@@ -363,7 +363,7 @@ def _regen_vhosts_async(version: str) -> bool:
 
 
 @router.get("/php/versions/{version}/limits")
-async def get_php_global_limits(
+def get_php_global_limits(
     version: str,
     current_user: User = Depends(require_admin),
     db: Session = Depends(get_db),
@@ -387,7 +387,7 @@ async def get_php_global_limits(
 
 
 @router.put("/php/versions/{version}/limits")
-async def set_php_global_limits(
+def set_php_global_limits(
     version: str,
     payload: PHPLimitsUpdate,
     request: Request,
@@ -442,7 +442,7 @@ async def set_php_global_limits(
 # ──────────────────────────── Cambiar PHP de un dominio ──────────────────────
 
 @router.put("/domains/{domain_id}/php")
-async def update_domain_php(
+def update_domain_php(
     domain_id: int,
     request: PHPUpdateRequest,
     current_user: User = Depends(require_auth),

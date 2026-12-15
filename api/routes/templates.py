@@ -42,7 +42,7 @@ def _get_template_or_404(template_id: int, db: Session) -> WebTemplate:
 # ─────────────────────────────────────────────────────────────────────────────
 
 @router.get("/templates", response_model=list[WebTemplateResponse])
-async def list_templates(
+def list_templates(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -56,7 +56,7 @@ async def list_templates(
 
 
 @router.get("/templates/{template_id}", response_model=WebTemplateResponse)
-async def get_template(
+def get_template(
     template_id: int,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -65,7 +65,7 @@ async def get_template(
 
 
 @router.post("/templates", response_model=WebTemplateResponse, status_code=201)
-async def create_template(
+def create_template(
     data: WebTemplateCreate,
     current_user: User = Depends(require_admin),
     db: Session = Depends(get_db),
@@ -82,7 +82,7 @@ async def create_template(
 
 
 @router.put("/templates/{template_id}", response_model=WebTemplateResponse)
-async def update_template(
+def update_template(
     template_id: int,
     data: WebTemplateUpdate,
     current_user: User = Depends(require_admin),
@@ -100,7 +100,7 @@ async def update_template(
 
 
 @router.delete("/templates/{template_id}", status_code=204)
-async def delete_template(
+def delete_template(
     template_id: int,
     current_user: User = Depends(require_admin),
     db: Session = Depends(get_db),
@@ -121,7 +121,7 @@ async def delete_template(
 # ─────────────────────────────────────────────────────────────────────────────
 
 @router.post("/domains/{domain_id}/apply-template")
-async def apply_template(
+def apply_template(
     domain_id: int,
     req: ApplyTemplateRequest,
     current_user: User = Depends(get_current_user),
