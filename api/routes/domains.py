@@ -2471,6 +2471,13 @@ def install_app(
 
     installer = AppInstaller(run_sql=_run_mariadb)
 
+    # La app se instala con la URL que sirve nginx (dominio canónico www /
+    # sin www): si no coinciden, app y nginx se redirigen mutuamente en bucle.
+    from scripts.app_installer import public_url
+    site_url = public_url(domain.domain_name,
+                          getattr(domain, "canonical_domain", None) or "www",
+                          bool(getattr(domain, "is_subdomain", False)))
+
     try:
         if app == "wordpress":
             result = installer.install_wordpress(
@@ -2481,12 +2488,14 @@ def install_app(
                 admin_pass=payload.admin_password,
                 admin_email=payload.admin_email,
                 locale=payload.locale or "es_ES",
+                url=site_url,
             )
         elif app == "laravel":
             result = installer.install_laravel(
                 domain=domain.domain_name,
                 owner=owner.username,
                 docroot=docroot,
+                url=site_url,
             )
             # Laravel sirve desde /public. Lo resuelve la plantilla nginx
             # 'laravel' (docroot_subdir='public'): aplicarla regenera el vhost
@@ -2503,6 +2512,7 @@ def install_app(
                 admin_user=payload.admin_user,
                 admin_pass=payload.admin_password,
                 php_version=domain.php_version,
+                url=site_url,
             )
             # Nextcloud requiere reglas nginx específicas (bloquear /data, /config,
             # .well-known, front controller). Aplicar la plantilla 'nextcloud'.
@@ -2519,6 +2529,7 @@ def install_app(
                 admin_pass=payload.admin_password,
                 admin_email=payload.admin_email,
                 php_version=domain.php_version,
+                url=site_url,
             )
             try:
                 _apply_builtin_template(domain, "prestashop", owner, db)

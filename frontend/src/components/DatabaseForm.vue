@@ -63,7 +63,9 @@
     <div class="row">
       <div class="col-md-6 mb-3">
         <label class="form-label">Charset</label>
-        <select v-model="form.db_charset" class="form-select" required>
+        <!-- Al editar no se cambia (el PUT no lo acepta): deshabilitado, que
+             además lo saca de la validación (BDs importadas traen "UTF8"). -->
+        <select v-model="form.db_charset" class="form-select" required :disabled="isEditing">
           <option value="">Selecciona charset</option>
           <option v-for="charset in charsets" :key="charset" :value="charset">
             {{ charset }}
@@ -72,7 +74,7 @@
       </div>
       <div class="col-md-6 mb-3">
         <label class="form-label">Collation</label>
-        <select v-model="form.db_collation" class="form-select" required>
+        <select v-model="form.db_collation" class="form-select" required :disabled="isEditing">
           <option value="">Selecciona collation</option>
           <option v-for="collation in availableCollations" :key="collation" :value="collation">
             {{ collation }}
@@ -114,7 +116,7 @@
 </template>
 
 <script>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useMainStore } from '../stores/useMainStore'
 import databaseService from '../services/databaseService'
 import PasswordField from './PasswordField.vue'
@@ -134,8 +136,17 @@ export default {
     const store = useMainStore()
     const loading = ref(false)
     const pwdValid = ref(false)
-    const charsetList = ref([])
-    const collationMap = ref({})
+    // Lista de respaldo, igual que la de GET /api/databases/charsets. El
+    // desplegable nace ya relleno: si la petición no llega (extensión del
+    // navegador, red, sesión), antes se quedaba vacío y, al ser obligatorio,
+    // no dejaba crear la BD («Seleccione un elemento de la lista»).
+    const FALLBACK_CHARSETS = {
+      utf8mb4: ['utf8mb4_unicode_ci', 'utf8mb4_general_ci', 'utf8mb4_spanish_ci'],
+      utf8: ['utf8_unicode_ci', 'utf8_general_ci'],
+      latin1: ['latin1_swedish_ci', 'latin1_spanish_ci']
+    }
+    const charsetList = ref(Object.keys(FALLBACK_CHARSETS))
+    const collationMap = ref({ ...FALLBACK_CHARSETS })
     const isEditing = ref(!!props.database)
 
     const isAdminOrReseller = computed(() =>
@@ -166,6 +177,14 @@ export default {
 
     const availableCollations = computed(() => {
       return collationMap.value[form.value.db_charset] || []
+    })
+
+    // Al cambiar de charset, la collation anterior deja de ser válida
+    // (utf8mb4_unicode_ci con latin1): pasar a la primera del charset nuevo.
+    watch(availableCollations, (list) => {
+      if (list.length && !list.includes(form.value.db_collation)) {
+        form.value.db_collation = list[0]
+      }
     })
 
     const currentUser = computed(() => store.currentUser)
@@ -201,12 +220,16 @@ export default {
     const loadCharsets = async () => {
       try {
         const data = await databaseService.getCharsets()
-        charsetList.value = data.map(c => c.charset)
+        if (!Array.isArray(data) || data.length === 0) return
+        const map = {}
         data.forEach(c => {
-          collationMap.value[c.charset] = c.collations.map(col => col.name)
+          map[c.charset] = (c.collations || []).map(col => col.name)
         })
+        charsetList.value = Object.keys(map)
+        collationMap.value = map
       } catch (error) {
-        store.showNotification('Error cargando charsets: ' + error.message, 'error')
+        // Sin aviso: la lista de respaldo ya permite crear la BD.
+        console.warn('No se pudo cargar la lista de charsets; se usa la de respaldo', error)
       }
     }
 

@@ -303,6 +303,27 @@ def _check_prestashop_php(php_bin: str, php_version=None):
                                    PRESTASHOP_PHP_EXTS)
 
 
+def public_url(domain: str, canonical_domain: Optional[str] = "www",
+               is_subdomain: bool = False) -> str:
+    """URL pública con la que debe quedar instalada la app: la que sirve nginx.
+
+    El vhost redirige al dominio canónico (Domain.canonical_domain, "www" por
+    defecto): con "www", dominio.com → www.dominio.com. Si la app se instala con
+    https://dominio.com, ella redirige a su URL y nginx de vuelta a www → bucle
+    de redirecciones y la web no carga nunca (liberadictsevilla.es, dic 2026).
+    Los subdominios no llevan redirección canónica (utils._canonical_redirect_block
+    no se aplica), así que se quedan tal cual, igual que "non-www" y "none".
+    """
+    if (canonical_domain == "www" and not is_subdomain
+            and not domain.startswith("www.")):
+        return f"https://www.{domain}"
+    return f"https://{domain}"
+
+
+def _url_host(url: str) -> str:
+    return url.split("://", 1)[-1].split("/", 1)[0]
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Orquestador
 # ─────────────────────────────────────────────────────────────────────────────
@@ -341,7 +362,7 @@ class AppInstaller:
     # ── WordPress ───────────────────────────────────────────────────────────
     def install_wordpress(self, domain: str, owner: str, docroot: str,
                           admin_user: str, admin_pass: str, admin_email: str,
-                          locale: str = "es_ES") -> Dict:
+                          locale: str = "es_ES", url: Optional[str] = None) -> Dict:
         if not ensure_wp_cli():
             raise RuntimeError("No se pudo instalar wp-cli en el servidor")
         if not _empty_or_safe(docroot):
@@ -384,7 +405,7 @@ class AppInstaller:
             raise RuntimeError(f"wp config create falló: {err}")
 
         # Instalar el sitio
-        url = f"https://{domain}"
+        url = url or f"https://{domain}"
         rc, _, err = _run([
             WPCLI_PATH, "core", "install",
             "--path=" + docroot,
@@ -421,7 +442,8 @@ class AppInstaller:
         }
 
     # ── Laravel ──────────────────────────────────────────────────────────────
-    def install_laravel(self, domain: str, owner: str, docroot: str) -> Dict:
+    def install_laravel(self, domain: str, owner: str, docroot: str,
+                        url: Optional[str] = None) -> Dict:
         """
         Instala Laravel con composer. Devuelve docroot_public: la web del
         dominio debe apuntar a {docroot}/public (lo ajusta el endpoint).
@@ -454,7 +476,7 @@ class AppInstaller:
         _run(["bash", "-c", f"shopt -s dotglob && mv {tmp}/* {docroot}/ && rmdir {tmp}"], as_user=owner)
 
         # Configurar .env: BD + APP_URL
-        url = f"https://{domain}"
+        url = url or f"https://{domain}"
         envp = os.path.join(docroot, ".env")
         try:
             with open(envp) as f:
@@ -506,7 +528,8 @@ class AppInstaller:
     # ── Nextcloud ──────────────────────────────────────────────────────────────
     def install_nextcloud(self, domain: str, owner: str, docroot: str,
                           admin_user: str, admin_pass: str,
-                          php_version: Optional[str] = None) -> Dict:
+                          php_version: Optional[str] = None,
+                          url: Optional[str] = None) -> Dict:
         """
         Descarga la última versión estable de Nextcloud y la instala de forma
         desatendida con `occ maintenance:install` (sin pasar por el wizard web).
@@ -580,7 +603,7 @@ class AppInstaller:
         # el lugar por defecto ({docroot}/data) y la plantilla nginx lo bloquea.
 
         # Instalación desatendida con occ (como el usuario del dominio).
-        url = f"https://{domain}"
+        url = url or f"https://{domain}"
         occ = os.path.join(docroot, "occ")
         rc, out, err = _run([
             php_bin, occ, "maintenance:install",
@@ -595,9 +618,16 @@ class AppInstaller:
         if rc != 0:
             raise RuntimeError(f"occ maintenance:install falló: {(err or out)[:400]}")
 
-        # Registrar el dominio como trusted_domain (occ usa índice 0 = localhost)
-        _run([php_bin, occ, "config:system:set", "trusted_domains", "1",
-              "--value", domain], cwd=docroot, as_user=owner)
+        # Registrar el dominio como trusted_domain (occ usa índice 0 = localhost).
+        # También la variante canónica (www.dominio): si no, al llegar por ella
+        # Nextcloud muestra «Acceso mediante un dominio no fiable».
+        trusted = [domain]
+        host = _url_host(url)
+        if host != domain:
+            trusted.append(host)
+        for i, name in enumerate(trusted, start=1):
+            _run([php_bin, occ, "config:system:set", "trusted_domains", str(i),
+                  "--value", name], cwd=docroot, as_user=owner)
         # overwrite.cli.url y protocolo https detrás del proxy/nginx
         _run([php_bin, occ, "config:system:set", "overwrite.cli.url",
               "--value", url], cwd=docroot, as_user=owner)
@@ -713,7 +743,8 @@ class AppInstaller:
     # ── PrestaShop ─────────────────────────────────────────────────────────────
     def install_prestashop(self, domain: str, owner: str, docroot: str,
                            admin_user: str, admin_pass: str, admin_email: str,
-                           php_version: Optional[str] = None) -> Dict:
+                           php_version: Optional[str] = None,
+                           url: Optional[str] = None) -> Dict:
         """
         Descarga la última release de PrestaShop e instala de forma desatendida
         con su CLI (install/index_cli.php). Tras instalar borra install/ y
@@ -786,14 +817,16 @@ class AppInstaller:
         _chown_tree(docroot, owner)
 
         # Instalación desatendida por CLI
-        url = f"https://{domain}"
+        url = url or f"https://{domain}"
         cli = os.path.join(docroot, "install", "index_cli.php")
         if not os.path.isfile(cli):
             raise RuntimeError("No se encontró el instalador CLI de PrestaShop (install/index_cli.php)")
 
         rc, out, err = _run([
             php_bin, cli,
-            "--domain=" + domain,
+            # Dominio de la tienda = el canónico: PrestaShop redirige a él, y si
+            # no coincide con el de nginx las dos redirecciones forman un bucle.
+            "--domain=" + _url_host(url),
             "--db_server=127.0.0.1",
             "--db_name=" + db["db_name"],
             "--db_user=" + db["db_user"],
