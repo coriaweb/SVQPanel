@@ -202,25 +202,24 @@ class APIClient {
     return this.delete(`/api/domains/${domainId}`)
   }
 
-  async downloadDomainSite(domainId) {
-    const response = await fetch(
-      `/api/domains/${domainId}/download`,
-      { headers: this.getHeaders() }
-    )
-    if (!response.ok) {
-      let msg = `Error ${response.status}`
-      try {
-        const data = await response.json()
-        msg = data?.message || data?.detail || msg
-      } catch { /* respuesta no-JSON */ }
-      throw new Error(msg)
+  // «Descargar sitio»: el servidor prepara el .tar.gz en segundo plano (una web
+  // de varios GB tarda minutos); aquí se consulta el progreso cada 2 s y, al
+  // terminar, el navegador lo baja con una navegación normal (directo a disco,
+  // no como blob en memoria). onProgress recibe el estado del trabajo.
+  async downloadDomainSite(domainId, onProgress = () => {}) {
+    let job = (await this.post(`/api/domains/${domainId}/download`)).data
+    while (job.state === 'running') {
+      onProgress(job)
+      await new Promise(r => setTimeout(r, 2000))
+      job = (await this.get(`/api/domains/${domainId}/download/${job.id}`)).data
     }
-    // Nombre sugerido por el servidor (Content-Disposition), si viene
-    const cd = response.headers.get('content-disposition') || ''
-    const m = /filename="?([^"]+)"?/.exec(cd)
-    const filename = m ? m[1] : `sitio_${domainId}.tar.gz`
-    const blob = await response.blob()
-    return { blob, filename }
+    if (job.state !== 'ready') throw new Error(job.error || 'No se pudo preparar la descarga')
+    onProgress(job)
+    const a = document.createElement('a')
+    a.href = `${this.baseURL}/api/site-downloads/${job.id}/${job.token}`
+    a.download = job.filename
+    document.body.appendChild(a); a.click(); a.remove()
+    return job
   }
 
   suspendDomain(domainId) {

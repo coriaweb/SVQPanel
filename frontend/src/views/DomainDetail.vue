@@ -335,7 +335,7 @@
         <BaseCard title="Acciones rápidas" icon="lightning-charge">
           <div class="quick-col">
             <BaseButton v-if="!domain.mail_dns_only" variant="ghost" size="sm" icon="diagram-3" block @click="tab = 'ipv6'">Gestionar IPv6</BaseButton>
-            <BaseButton v-if="!domain.mail_dns_only" variant="ghost" size="sm" icon="download" block :loading="downloading" @click="downloadSite">Descargar sitio</BaseButton>
+            <BaseButton v-if="!domain.mail_dns_only" variant="ghost" size="sm" icon="download" block :loading="downloading" @click="downloadSite">{{ downloadLabel }}</BaseButton>
             <BaseButton v-if="!domain.is_suspended" variant="ghost" size="sm" icon="pause-circle" block @click="suspend">Suspender</BaseButton>
             <BaseButton v-else variant="ghost" size="sm" icon="play-circle" block @click="unsuspend">Reactivar</BaseButton>
             <BaseButton variant="danger" size="sm" icon="trash" block :loading="removing" @click="remove">{{ removing ? 'Eliminando…' : 'Eliminar dominio' }}</BaseButton>
@@ -2442,14 +2442,18 @@ location @maintenance {
 
     // ── Acciones ──
     const downloading = ref(false)
+    const downloadLabel = ref('Descargar sitio')
     const downloadSite = async () => {
+      if (downloading.value) return
       downloading.value = true
+      store.showNotification('Preparando la descarga… con webs grandes tarda unos minutos; puedes seguir usando el panel.', 'info')
       try {
-        const { blob, filename } = await api.downloadDomainSite(domainId.value)
-        const url = URL.createObjectURL(blob); const a = document.createElement('a')
-        a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url)
+        await api.downloadDomainSite(domainId.value, (j) => {
+          const pct = j.total_bytes ? Math.min(99, Math.floor(100 * j.done_bytes / j.total_bytes)) : 0
+          downloadLabel.value = j.state === 'running' ? `Preparando… ${pct}%` : 'Descargando…'
+        })
       } catch (e) { store.showNotification('Error al descargar: ' + e.message, 'danger') }
-      finally { downloading.value = false }
+      finally { downloading.value = false; downloadLabel.value = 'Descargar sitio' }
     }
     const suspend = async () => {
       if (!confirm(`¿Suspender ${domain.value.domain_name}?`)) return
@@ -2815,7 +2819,7 @@ location @maintenance {
       selectFpmPreset, fpmEffectiveChildren, fpmEstimatedRamMb, saveFpm,
       logTab, logLines, logsLoading, logsData, loadLogs, switchLog,
       logSearch, filteredLogLines, logLineClass, highlightLog,
-      downloading, downloadSite, suspend, unsuspend, remove, removing, goFiles,
+      downloading, downloadLabel, downloadSite, suspend, unsuspend, remove, removing, goFiles,
       advNginx, advApache, advSaving, advError, saveCustomConfig, canEditAdv, showApacheField, showMailLink,
       templates, tplSelected, tplApplying, tplError, templateCategories, tplPreview, tplPhp, applyTemplate,
       serverIps, ipv4Sel, ipv4Saving, saveIpv4,

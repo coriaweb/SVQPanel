@@ -5,8 +5,6 @@ Rutas API para gestión de dominios
 import json
 import os
 import socket
-import tarfile
-import tempfile
 from typing import Optional, List
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, status, Query, Request, BackgroundTasks
@@ -2272,50 +2270,59 @@ async def domain_stats(
     )
 
 
-@router.get("/domains/{domain_id}/download")
-async def download_domain_site(
+# «Descargar sitio» en segundo plano (scripts/site_download.py): antes el
+# .tar.gz se generaba dentro de la petición y una web de varios GB dejaba el
+# panel entero sin responder (un solo worker) y acababa cortada por nginx.
+@router.post("/domains/{domain_id}/download")
+def start_domain_site_download(
     domain_id:    int,
     current_user: User = Depends(require_auth),
     db:           Session = Depends(get_db),
 ):
-    """
-    Genera al momento un .tar.gz con los archivos del dominio y lo sirve como
-    descarga (web: public_html, private, logs). Usa tarfile (Python) para no
-    depender del PATH del servicio. El temporal se borra tras el envío.
-    """
+    """Empieza a preparar el .tar.gz del dominio (public_html, private, logs)."""
+    from scripts import site_download
     domain = _get_owned_domain(domain_id, db, current_user)
-    if not domain:
-        raise HTTPException(status_code=404, detail="Dominio no encontrado")
     _check_access(current_user, domain, db)
-
     owner = db.query(User).filter(User.id == domain.user_id).first()
     if not owner:
         raise HTTPException(status_code=404, detail="Propietario del dominio no encontrado")
-
-    domain_root = get_domain_root(owner.username, domain.domain_name)
-    if not os.path.isdir(domain_root):
-        raise HTTPException(status_code=404, detail="No se encontraron archivos del dominio en disco")
-
-    member = os.path.basename(domain_root)           # {domain}
-    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    filename = f"{domain.domain_name}_{stamp}.tar.gz"
-
-    fd, tmp_path = tempfile.mkstemp(prefix="svqsite_", suffix=".tar.gz")
-    os.close(fd)
     try:
-        with tarfile.open(tmp_path, "w:gz", compresslevel=6) as tar:
-            tar.add(domain_root, arcname=member)
-    except Exception as e:
-        if os.path.exists(tmp_path):
-            os.remove(tmp_path)
-        raise HTTPException(status_code=500, detail=f"No se pudo generar el archivo: {e}")
+        job = site_download.start(domain.id, domain.domain_name,
+                                  get_domain_root(owner.username, domain.domain_name),
+                                  current_user.id)
+    except site_download.SiteDownloadError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    return {"status": "success", "data": job}
 
-    return FileResponse(
-        tmp_path,
-        media_type="application/gzip",
-        filename=filename,
-        background=BackgroundTask(lambda: os.path.exists(tmp_path) and os.remove(tmp_path)),
-    )
+
+@router.get("/domains/{domain_id}/download/{job_id}")
+def domain_site_download_status(
+    domain_id:    int,
+    job_id:       str,
+    current_user: User = Depends(require_auth),
+    db:           Session = Depends(get_db),
+):
+    """Progreso de la preparación; al terminar incluye el token de descarga."""
+    from scripts import site_download
+    domain = _get_owned_domain(domain_id, db, current_user)
+    _check_access(current_user, domain, db)
+    job = site_download.get(job_id, domain.id)
+    if not job:
+        raise HTTPException(status_code=404, detail="La descarga ya no existe o ha caducado")
+    return {"status": "success", "data": site_download.public(job)}
+
+
+@router.get("/site-downloads/{job_id}/{token}")
+def domain_site_download_file(job_id: str, token: str):
+    """Entrega el archivo. Sin JWT: el navegador lo pide con una navegación
+    normal (así lo escribe directo a disco, sin cargarlo en memoria) y la
+    autorización es el token aleatorio que solo recibe quien lanzó el trabajo
+    por el endpoint autenticado. Vale hasta que caduca (1 hora)."""
+    from scripts import site_download
+    job = site_download.by_token(job_id, token)
+    if not job:
+        raise HTTPException(status_code=404, detail="Enlace de descarga no válido o caducado")
+    return FileResponse(job["path"], media_type="application/gzip", filename=job["filename"])
 
 
 @router.post("/domains/{domain_id}/suspend")

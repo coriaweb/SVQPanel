@@ -597,16 +597,8 @@ export default {
     const downloadSite = async (domain) => {
       downloadingId.value = domain.id
       try {
-        store.showNotification(`Preparando descarga de ${domain.domain_name}…`, 'info')
-        const { blob, filename } = await api.downloadDomainSite(domain.id)
-        const url = URL.createObjectURL(blob)
-        const a = document.createElement('a')
-        a.href = url
-        a.download = filename
-        document.body.appendChild(a)
-        a.click()
-        a.remove()
-        URL.revokeObjectURL(url)
+        store.showNotification(`Preparando la descarga de ${domain.domain_name}… con webs grandes tarda unos minutos; puedes seguir usando el panel.`, 'info')
+        await api.downloadDomainSite(domain.id)
       } catch (e) {
         store.showNotification(`Error al descargar: ${e.message}`, 'danger')
       } finally {
